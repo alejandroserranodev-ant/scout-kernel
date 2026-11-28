@@ -60,6 +60,25 @@ public sealed class SessionHookTests
         Assert.Contains("search is unavailable", context, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task StartupPointsToReferencePracticesWhenNoConventionsWereDetected()
+    {
+        using var project = TemporaryRepository.CopyFixture("MinimalMarkdownRepository", "session-reference");
+        var kernel = Path.Combine(project.WorkspacePath, "reference.scout");
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        Assert.Equal(ExitCodes.Success, await CompileCommand.RunAsync(
+            [project.RootPath, "--output", kernel], output, error, CancellationToken.None).ConfigureAwait(true));
+        var reference = Path.Combine(kernel, "conventions", "reference.md");
+        Assert.True(File.Exists(reference));
+        Assert.Contains("not detected project conventions", File.ReadAllText(reference), StringComparison.Ordinal);
+        ScoutSessionHooks.SaveBinding(Path.Combine(project.RootPath, ".codex"), kernel, dryRun: false);
+
+        var context = await InvokeAsync("codex", "SessionStart", project.RootPath, null).ConfigureAwait(true);
+        Assert.Contains("conventions/reference.md", context, StringComparison.Ordinal);
+        Assert.DoesNotContain("Identify the normal entry point", context, StringComparison.Ordinal);
+    }
+
     private static async Task<string> InvokeAsync(string client, string eventName, string cwd, string? prompt)
     {
         using var input = new StringReader(JsonSerializer.Serialize(new { cwd, hook_event_name = eventName, prompt }));

@@ -9,7 +9,7 @@ namespace Scout.Core.Kernel;
 
 internal static class KernelRenderer
 {
-    private const string KernelVersion = "0.3.4";
+    private const string KernelVersion = "0.3.5";
     private const string DocumentationIndexPath = "documentation/index.json";
     private const string RulesIndexPath = "rules/index.json";
     private const string KnowledgeIndexPath = "knowledge/index.json";
@@ -86,6 +86,12 @@ internal static class KernelRenderer
             artifacts.Add(KernelArtifact.Text(RulesIndexPath, rulesJson));
         }
 
+        if (intelligence.Conventions.Count == 0)
+        {
+            artifacts.Add(KernelArtifact.Text(DefaultDevelopmentGuidance.RelativePath,
+                DefaultDevelopmentGuidance.Markdown + "\n"));
+        }
+
         if (knowledgeJson is not null)
         {
             artifacts.Add(KernelArtifact.Text(KnowledgeIndexPath, knowledgeJson));
@@ -150,7 +156,7 @@ internal static class KernelRenderer
             # Scout Kernel usage
 
             {retrievalSteps}
-            4. Load only applicable conventions and evidence by reference.
+            4. Load only applicable conventions and evidence by reference.{(intelligence.Conventions.Count == 0 ? $" If none were detected, consult `{DefaultDevelopmentGuidance.RelativePath}` as reference guidance." : string.Empty)}
             5. Treat `inference` as evidence-backed but fallible; treat missing knowledge as unknown.
             6. Inspect source only after the kernel narrows the likely scope.
 
@@ -233,7 +239,7 @@ internal static class KernelRenderer
             - orchestration skill: `{OrchestrationSkillArtifacts.RelativeDirectory}/SKILL.md` (Architect/Developer/Reviewer/QA pipeline)
             - query skill: `{RetrievalQuerySkillArtifacts.RelativeDirectory}/SKILL.md` (fast direct lookups)
             - modules: `modules/index.json` ({intelligence.Modules.Count})
-            - conventions: `conventions/index.json` ({intelligence.Conventions.Count})
+            - conventions: `conventions/index.json` ({intelligence.Conventions.Count}){(intelligence.Conventions.Count == 0 ? $"\n- reference practices: `{DefaultDevelopmentGuidance.RelativePath}` (suggestions for projects without detected conventions)" : string.Empty)}
             - contracts: `contracts/index.json` ({intelligence.Contracts.Count})
             - evidence: `evidence/index.json`{DocumentationEntry(intelligence)}{(hasRules ? $"\n- active rules: `{RulesIndexPath}`" : string.Empty)}{(hasKnowledge ? $"\n- project knowledge: `{KnowledgeIndexPath}` (use `scout knowledge query`)" : string.Empty)}
             - complete structural facts: `.internal/structural-ir.json`

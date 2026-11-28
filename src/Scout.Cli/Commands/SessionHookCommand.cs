@@ -31,7 +31,7 @@ internal static class SessionHookCommand
 
             var context = eventName switch
             {
-                ScoutSessionHooks.SessionStart => $"Scout project kernel: {Quote(binding.Kernel)}. {ProjectTools}",
+                ScoutSessionHooks.SessionStart => SessionContext(binding.Kernel),
                 ScoutSessionHooks.UserPromptSubmit when payload.TryGetProperty("prompt", out var prompt) =>
                     await ContextForPromptAsync(prompt.GetString(), binding.Repository, binding.Kernel, cancellationToken).ConfigureAwait(false),
                 _ => string.Empty
@@ -50,6 +50,14 @@ internal static class SessionHookCommand
         }
 
         return ExitCodes.Success;
+    }
+
+    private static string SessionContext(string kernel)
+    {
+        var context = $"Scout project kernel: {Quote(kernel)}. {ProjectTools}";
+        return File.Exists(Path.Combine(kernel, "conventions", "reference.md"))
+            ? context + " When project conventions are unavailable, consult conventions/reference.md in the kernel for suggested practices."
+            : context;
     }
 
     private static async Task<string> ContextForPromptAsync(

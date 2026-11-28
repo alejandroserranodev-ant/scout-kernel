@@ -343,6 +343,10 @@ kernel if it is missing. Use `--root` from another directory or `--kernel` for a
 Projects without a loadable analyzer project can use a layout-only kernel. Symbols and dependency
 navigation depend on language coverage.
 
+When Scout detects no project conventions, the kernel includes `conventions/reference.md` with
+starting practices for structure, data, failures and verification. These are suggestions. Consult
+project instructions, existing behavior and nearby code for the conventions that actually apply.
+
 Project installation registers session-start and prompt-submit hooks in the host's project settings.
 Start a new session after installation. In Codex, review and trust the new hook definitions once
 in the host's hook review. Subsequent prompts get a bounded set of Scout source pointers,
