@@ -17,6 +17,9 @@ public sealed record RepositoryDescriptor(
     SourceRevision Revision,
     IReadOnlyList<string> Diagnostics)
 {
+    /// <summary>Paths visible in the layout, including files outside analyzer coverage.</summary>
+    public IReadOnlyList<string>? InventoryPaths { get; init; }
+
     /// <summary>
     /// Returns discovered files with the requested extension in deterministic order.
     /// </summary>

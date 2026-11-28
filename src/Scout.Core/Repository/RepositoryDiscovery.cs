@@ -19,6 +19,9 @@ public sealed class RepositoryDiscovery
         ".svn",
         ".idea",
         ".vs",
+        ".venv",
+        "__pycache__",
+        ".pytest_cache",
         "bin",
         "node_modules",
         "obj"
@@ -70,7 +73,7 @@ public sealed class RepositoryDiscovery
         }
 
         var diagnostics = new List<string>();
-        var paths = EnumerateInputFiles(rootPath, diagnostics, cancellationToken)
+        var paths = EnumerateFiles(rootPath, diagnostics, cancellationToken)
             .Order(StringComparer.Ordinal)
             .ToArray();
         paths = await RemoveGitIgnoredAsync(rootPath, paths, diagnostics, cancellationToken).ConfigureAwait(false);
@@ -79,6 +82,11 @@ public sealed class RepositoryDiscovery
         foreach (var relativePath in paths)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!includeAllFiles && !includedExtensions.Contains(Path.GetExtension(relativePath)))
+            {
+                continue;
+            }
+
             var absolutePath = RepositoryPath.Resolve(rootPath, relativePath);
             var fileInfo = new FileInfo(absolutePath);
             var contentHash = await ComputeFileHashAsync(absolutePath, cancellationToken).ConfigureAwait(false);
@@ -89,7 +97,10 @@ public sealed class RepositoryDiscovery
         var revision = await ReadGitRevisionAsync(rootPath, diagnostics, cancellationToken).ConfigureAwait(false);
         var name = new DirectoryInfo(rootPath).Name;
 
-        return new RepositoryDescriptor(rootPath, name, files, fingerprint, revision, diagnostics);
+        return new RepositoryDescriptor(rootPath, name, files, fingerprint, revision, diagnostics)
+        {
+            InventoryPaths = paths
+        };
     }
 
     private static string NormalizeExtension(string extension)
@@ -99,7 +110,7 @@ public sealed class RepositoryDiscovery
         return normalized.ToLowerInvariant();
     }
 
-    private IEnumerable<string> EnumerateInputFiles(
+    private static IEnumerable<string> EnumerateFiles(
         string rootPath,
         List<string> diagnostics,
         CancellationToken cancellationToken)
@@ -126,8 +137,7 @@ public sealed class RepositoryDiscovery
 
             foreach (var file in files.Order(StringComparer.Ordinal))
             {
-                if (includedExtensions.Contains(Path.GetExtension(file)) ||
-                    (includeAllFiles && (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0))
+                if ((new FileInfo(file).Attributes & FileAttributes.ReparsePoint) == 0)
                 {
                     yield return RepositoryPath.GetRelativePath(rootPath, file);
                 }

@@ -13,6 +13,7 @@ internal static class ScoutCommandLine
           scout update <repository> [--output <path>] [--no-index] [--embeddings ollama[:<model>]]
           scout query "<intent>" --kernel <path> [--limit <n>] [--kind contract|module|symbol|documentation|text|file] [--json] [--format compact] [--no-embeddings] [--profile]
           scout git [--kernel <path>] pull|rebase|fetch [git arguments]
+          scout tree [directory] --kernel <path> [--depth <n>] [--limit <n>]
           scout brief "<task>" --kernel <path> [--repository <path>] [--limit <n>] [--max-tokens <n>] [--json] [--format compact]
           scout read "<symbol>"|"<file>:<start>-<end>" --kernel <path> [--repository <path>] [--max-lines <n>] [--json] [--format compact]
           scout neighbors "<symbol>" --kernel <path> [--depth <n>] [--path "<target>"] [--explain "<target>"] [--json] [--format compact]
@@ -150,6 +151,8 @@ internal static class ScoutCommandLine
                 GitCommand.Verb => await GitCommand
                     .RunAsync(rest, output, error, cancellationToken).ConfigureAwait(false),
                 QueryCommand.Verb => await QueryCommand
+                    .RunAsync(rest, output, error, cancellationToken).ConfigureAwait(false),
+                TreeCommand.Verb => await TreeCommand
                     .RunAsync(rest, output, error, cancellationToken).ConfigureAwait(false),
                 BriefCommand.Verb => await BriefCommand
                     .RunAsync(rest, output, error, cancellationToken).ConfigureAwait(false),

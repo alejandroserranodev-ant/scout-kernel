@@ -9,7 +9,7 @@ namespace Scout.Core.Kernel;
 
 internal static class KernelRenderer
 {
-    private const string KernelVersion = "0.3.2";
+    private const string KernelVersion = "0.3.3";
     private const string DocumentationIndexPath = "documentation/index.json";
     private const string RulesIndexPath = "rules/index.json";
 
@@ -56,6 +56,7 @@ internal static class KernelRenderer
             KernelArtifact.Text("AGENTS.md", RenderAgents(intelligence, retrieval)),
             KernelArtifact.Text("KERNEL.md", RenderKernel(repository, structural, intelligence, retrieval, rulesJson is not null)),
             KernelArtifact.Text(KernelReport.RelativePath, KernelReport.Render(repository, structural, intelligence)),
+            KernelArtifact.Text(KernelTree.RelativePath, KernelTree.Render(repository)),
             KernelArtifact.Text("architecture/overview.md", RenderArchitecture(structural, intelligence, moduleDetails)),
             KernelArtifact.Text("agents/index.json", RenderAgentIndex(agents, agentDetails)),
             KernelArtifact.Text("conventions/index.json", RenderConventionIndex(intelligence, conventionDetails)),
@@ -217,6 +218,7 @@ internal static class KernelRenderer
             {entry}
 
             - architecture: `architecture/overview.md`
+            - file tree: `architecture/tree.json` (use `scout tree` to open a bounded subtree)
             - report: `KERNEL_REPORT.md` (directory layout, counts, dependencies and unknown areas)
             - agent roles: `agents/index.json`
             - orchestration skill: `{OrchestrationSkillArtifacts.RelativeDirectory}/SKILL.md` (Architect/Developer/Reviewer/QA pipeline)

@@ -343,6 +343,16 @@ kernel if it is missing. Use `--root` from another directory or `--kernel` for a
 Projects without a loadable analyzer project can use a layout-only kernel. Symbols and dependency
 navigation depend on language coverage.
 
+Use `scout tree` to orient yourself before opening files. It lists paths in the compiled inventory,
+including files outside analyzer coverage, and respects Git ignores and discovery exclusions.
+Pass a repository-relative directory to see only the relevant subtree. The default view shows two
+levels and up to 40 entries.
+
+```sh
+scout tree --kernel ../project.scout
+scout tree apps/web --kernel ../project.scout --depth 3 --limit 30
+```
+
 ```sh
 scout git pull --rebase origin main
 scout git fetch origin release
