@@ -22,7 +22,15 @@ equal-or-better hit rate and mean file recall against ranked grep. Compare compa
 with ranked grep paths. The separate manual gate covers complete tasks and code quality. If the
 retrieval gate fails, stop and report before adding more capabilities.
 
-**Current honest status:** on the 6-file synthetic corpus Scout costs *more* tokens than naive
+**Current retrieval validation:** two rebuilt TypeScript-heavy kernels (693 and 781 source
+files) were evaluated against 25 and 13 tasks drawn from local commit histories. At eight
+results per query, Scout found 36.0% and 17.3% of expected files, compared with 28.7% and
+15.4% for ranked grep. Compact Scout output cost about 4,773 and 2,098 estimated tokens,
+compared with 1,760 and 1,003 for ranked grep paths. Both corpora failed the savings gate.
+The benchmark covers retrieval output. The manual comparison still needs to measure whether
+line locations and dependency context reduce follow-up reads and improve the resulting changes.
+
+**Historical synthetic baseline:** on the 6-file synthetic corpus Scout costs *more* tokens than naive
 grep+read (about -85.6% "savings", equal 90.5% hit rate;
 `tooling/bench/reports/synthetic-baseline-2026-11-09.txt`). That corpus is too small to exercise
 the regime Scout is for. The real verdict still needs a large local corpus plus the manual
