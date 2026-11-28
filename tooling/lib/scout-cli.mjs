@@ -14,8 +14,9 @@ export function resolveScoutCommand(cliValue, configValue) {
 
 // Runs `scout query` and returns both the parsed hits and the raw stdout text, because the raw
 // text length is itself a measurement (it is what would enter an agent's context).
-export function runScoutQuery(command, kernelPath, query, limit, kind) {
-  const args = [...command.slice(1), 'query', query, '--kernel', kernelPath, '--limit', String(limit), '--json'];
+export function runScoutQuery(command, kernelPath, query, limit, kind, compact = false) {
+  const format = compact ? ['--format', 'compact'] : ['--json'];
+  const args = [...command.slice(1), 'query', query, '--kernel', kernelPath, '--limit', String(limit), ...format];
   if (kind) {
     args.push('--kind', kind);
   }
@@ -25,5 +26,5 @@ export function runScoutQuery(command, kernelPath, query, limit, kind) {
   if (result.status !== 0) {
     throw new Error(`scout query failed (exit ${result.status}): ${result.stderr || result.stdout}`);
   }
-  return { raw: result.stdout, parsed: JSON.parse(result.stdout), elapsedMs };
+  return { raw: result.stdout, parsed: compact ? null : JSON.parse(result.stdout), elapsedMs };
 }
