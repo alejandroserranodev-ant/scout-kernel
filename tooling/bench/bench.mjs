@@ -76,16 +76,17 @@ function printSummary(summary) {
   console.log(`Arm B tokens (approx):  ${Math.round(summary.totalArmBTokens)}`);
   console.log(`Ranked-grep baseline (reads the top result-limit files, equal budget):`);
   console.log(`  hit rate ${(summary.armARankedHitRate * 100).toFixed(1)}%  mean file recall ${(summary.armARankedMeanRecall * 100).toFixed(1)}%  tokens ${Math.round(summary.totalArmARankedTokens)} (Scout: ${Math.round(summary.totalArmBTokens)})`);
-  console.log(`Token savings rate:     ${(summary.savingsRate * 100).toFixed(1)}%`);
+  console.log(`Ranked-grep path-only tokens (approx): ${Math.round(summary.rankedPointerTokens)}`);
+  console.log(`Retrieval savings vs ranked-grep paths: ${(summary.savingsRate * 100).toFixed(1)}%`);
   console.log(`Arm B avg latency:      ${summary.averageArmBLatencyMs.toFixed(1)}ms`);
   console.log('');
   console.log(
-    `Decision rule (minimum ${(summary.decision.minimumTokenSavingsRate * 100).toFixed(0)}% savings at equal-or-better accuracy): ` +
+    `Retrieval decision (minimum ${(summary.decision.minimumTokenSavingsRate * 100).toFixed(0)}% savings at equal-or-better hit rate and mean recall): ` +
       `${summary.decision.verdict}`,
   );
   if (summary.decision.verdict !== 'PASS') {
     console.log(
-      '  (This rule is enforced after Phase 3, once scout brief/read exist; at this stage it is informational.)',
+      '  (This compares retrieval output only. Use the manual protocol to evaluate complete tasks.)',
     );
   }
 }

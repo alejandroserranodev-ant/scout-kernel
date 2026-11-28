@@ -29,8 +29,9 @@ the server (~528 on 2026-11-12; see `reports/mcp-schema-cost-2026-11-12.txt`).
   repository for them (one call), then read every file that matched, in full (one call per
   file, split into ranged reads past a configurable size — see `tooling/bench/config.json`).
   This is a stand-in for an agent without Scout, not a recorded trace.
-- **Arm B** — the real `scout query` CLI, one call. The token cost is the literal length of the
-  JSON it returns, because that is exactly what would enter an agent's context.
+- **Arm B** — one compact `scout query` response. The benchmark makes a separate JSON call to
+  score the same ranked hits without parsing display text. It measures the compact call's output
+  size and latency.
 
 Both arms report calls, approximate tokens (`chars / charsPerToken`, configurable), and whether
 the task's `expectedFiles` were found.
@@ -50,9 +51,8 @@ the task's `expectedFiles` were found.
 
 ## Decision rule
 
-`tooling/bench/config.json`'s `minimumTokenSavingsRate` (proposed: `0.3`) is the threshold the
-top-level plan's Phase 1 decision rule checks against, at equal-or-better hit rate. `bench.mjs`
-prints and (with `--report`) records a `PASS`/`STOP_AND_REPORT` verdict either way, but per the
-plan this rule is only *enforced* as a stop condition after Phase 3 (once `scout brief`/`scout
-read` exist) — before that, Scout's only per-task capability is `scout query`, so a result here
-is informational, not yet a reason to halt the rest of the plan.
+`bench.mjs` compares compact Scout pointers with the paths returned by ranked grep at the same
+result limit. The gate requires the configured token savings threshold and equal-or-better task
+hit rate and mean file recall. Full-file read costs remain in the report for historical comparison.
+The retrieval gate excludes follow-up reads, edits, verification and review. The manual protocol
+measures those parts of the workflow.
