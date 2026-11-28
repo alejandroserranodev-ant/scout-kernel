@@ -9,7 +9,7 @@ namespace Scout.Core.Kernel;
 
 internal static class KernelRenderer
 {
-    private const string KernelVersion = "0.3.0";
+    private const string KernelVersion = "0.3.1";
     private const string DocumentationIndexPath = "documentation/index.json";
 
     internal static IReadOnlyList<KernelArtifact> Render(
@@ -209,7 +209,7 @@ internal static class KernelRenderer
             {entry}
 
             - architecture: `architecture/overview.md`
-            - report: `KERNEL_REPORT.md` (counts, most depended-on declarations, unknown areas; open on demand)
+            - report: `KERNEL_REPORT.md` (directory layout, counts, dependencies and unknown areas)
             - agent roles: `agents/index.json`
             - orchestration skill: `{OrchestrationSkillArtifacts.RelativeDirectory}/SKILL.md` (Architect/Developer/Reviewer/QA pipeline)
             - query skill: `{RetrievalQuerySkillArtifacts.RelativeDirectory}/SKILL.md` (fast direct lookups)

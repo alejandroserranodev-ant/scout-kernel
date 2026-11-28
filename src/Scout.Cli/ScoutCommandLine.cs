@@ -11,7 +11,7 @@ internal static class ScoutCommandLine
         Usage:
           scout compile <repository> [--output <path>] [--no-index] [--update] [--embeddings ollama[:<model>]]
           scout update <repository> [--output <path>] [--no-index] [--embeddings ollama[:<model>]]
-          scout query "<intent>" --kernel <path> [--limit <n>] [--kind contract|module|symbol|documentation|text|file] [--json] [--no-embeddings] [--profile]
+          scout query "<intent>" --kernel <path> [--limit <n>] [--kind contract|module|symbol|documentation|text|file] [--json] [--format compact] [--no-embeddings] [--profile]
           scout brief "<task>" --kernel <path> [--repository <path>] [--limit <n>] [--max-tokens <n>] [--json] [--format compact]
           scout read "<symbol>"|"<file>:<start>-<end>" --kernel <path> [--repository <path>] [--max-lines <n>] [--json] [--format compact]
           scout neighbors "<symbol>" --kernel <path> [--depth <n>] [--path "<target>"] [--explain "<target>"] [--json] [--format compact]

@@ -367,7 +367,13 @@ internal sealed class CSharpFactExtractor
                                 continue;
                             }
 
-                            AddDeclaredSymbol(context, member, memberLocation, new IndexedSourceFile(
+                            var declarationLocation = member.DeclaringSyntaxReferences
+                                .Where(reference => reference.SyntaxTree == memberLocation.SourceTree &&
+                                    reference.Span.Contains(memberLocation.SourceSpan))
+                                .Select(reference => reference.GetSyntax(cancellationToken).GetLocation())
+                                .FirstOrDefault() ?? memberLocation;
+
+                            AddDeclaredSymbol(context, member, declarationLocation, new IndexedSourceFile(
                                 memberFileId,
                                 sourceLocation.RelativePath,
                                 GetSourceFileHash(memberFileId)));

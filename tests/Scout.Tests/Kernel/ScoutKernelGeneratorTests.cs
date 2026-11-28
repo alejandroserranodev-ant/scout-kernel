@@ -28,10 +28,14 @@ public sealed partial class ScoutKernelGeneratorTests
             "src/Billing/SourceBodyMarker.cs",
             $"namespace Billing; internal sealed class SourceBodyMarker {{ private const string Value = \"{sourceBodyMarker}\"; }}");
         var inputs = CreateInputs(repositoryFiles.RootPath);
+        var repository = inputs.Repository with
+        {
+            Files = [.. inputs.Repository.Files, new DiscoveredFile("config/runtime/settings.json", 0, new string('0', 64))]
+        };
         var outputPath = Path.Combine(repositoryFiles.WorkspacePath, "generated kernel.scout");
 
         var result = await ScoutKernelGenerator.GenerateAsync(
-            inputs.Repository,
+            repository,
             inputs.Structural,
             inputs.Intelligence,
             outputPath,
@@ -39,6 +43,9 @@ public sealed partial class ScoutKernelGeneratorTests
 
         Assert.InRange(new FileInfo(Path.Combine(outputPath, "KERNEL.md")).Length, 1L, 2048L);
         Assert.InRange(new FileInfo(Path.Combine(outputPath, "AGENTS.md")).Length, 1L, 1536L);
+        var report = await File.ReadAllLinesAsync(Path.Combine(outputPath, "KERNEL_REPORT.md"));
+        Assert.Contains("- config/runtime/: 1 files", report);
+        Assert.InRange(report.Length, 1, 100);
         Assert.All(result.ArtifactPaths, path =>
         {
             Assert.False(Path.IsPathRooted(path));

@@ -51,6 +51,15 @@ public sealed class QueryCommandTests
         var answer = JsonDocument.Parse(output.ToString()).RootElement;
         Assert.Equal("lexical", answer.GetProperty("Mode").GetString());
         Assert.Equal(JsonValueKind.Null, answer.GetProperty("Notice").ValueKind);
+
+        using var compact = new StringWriter();
+        var compactExit = await QueryCommand.RunAsync(
+            ["ModelPanel", "--kernel", kernel, "--format", "compact", "--limit", "1"], compact, error)
+            .ConfigureAwait(true);
+        Assert.Equal(ExitCodes.Success, compactExit);
+        Assert.Contains("ModelPanel", compact.ToString(), StringComparison.Ordinal);
+        Assert.Single(compact.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        Assert.True(compact.ToString().Length < output.ToString().Length);
     }
 
     [Fact]
