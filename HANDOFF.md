@@ -27,6 +27,11 @@ mean file recall and ranked grep returned 26.7%. Both achieved 24.0% complete ta
 Compact Scout output was approximately 4,775 tokens against 1,760 for ranked paths. The retrieval
 gate remains failed. This measures retrieval output, not complete agent tasks or code quality.
 
+**Prompt context compaction:** the session hook groups candidates by file and emits at most three
+distinct paths. In three local prompts covering creation, bug fixing and deletion, context lengths
+changed from 259/256/283 to 237/212/237 characters. This is a small sample of output length, not
+an end-to-end token or correctness measurement.
+
 **Previous retrieval validation:** two rebuilt TypeScript-heavy kernels (693 and 781 source
 files) were evaluated against 25 and 13 tasks drawn from local commit histories. At eight
 results per query, Scout found 36.0% and 17.3% of expected files, compared with 28.7% and

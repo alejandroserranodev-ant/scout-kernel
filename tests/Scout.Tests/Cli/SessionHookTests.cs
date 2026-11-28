@@ -79,6 +79,23 @@ public sealed class SessionHookTests
         Assert.DoesNotContain("Identify the normal entry point", context, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task PromptReturnsEachMatchingFileOnlyOnce()
+    {
+        using var project = TemporaryRepository.CopyFixture("MinimalCSharpRepository", "session-distinct");
+        var kernel = Path.Combine(project.WorkspacePath, "distinct.scout");
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        Assert.Equal(ExitCodes.Success, await CompileCommand.RunAsync(
+            [project.RootPath, "--output", kernel], output, error, CancellationToken.None).ConfigureAwait(true));
+        ScoutSessionHooks.SaveBinding(Path.Combine(project.RootPath, ".codex"), kernel, dryRun: false);
+        var context = await InvokeAsync("codex", "UserPromptSubmit", project.RootPath, "invoice")
+            .ConfigureAwait(true);
+        const string path = "src/Billing/Domain/Invoice.cs";
+        Assert.Contains(path, context, StringComparison.Ordinal);
+        Assert.Equal(context.IndexOf(path, StringComparison.Ordinal), context.LastIndexOf(path, StringComparison.Ordinal));
+    }
+
     private static async Task<string> InvokeAsync(string client, string eventName, string cwd, string? prompt)
     {
         using var input = new StringReader(JsonSerializer.Serialize(new { cwd, hook_event_name = eventName, prompt }));

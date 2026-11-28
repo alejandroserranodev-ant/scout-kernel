@@ -8,6 +8,8 @@ internal static class SessionHookCommand
     internal const string Verb = "session-hook";
     private const int MaxPromptChars = 2048;
     private const int MaxContextLineChars = 400;
+    private const int SearchCandidateLimit = 8;
+    private const int MaxDistinctPaths = 3;
     private const string ProjectTools = "Use Scout as part of normal project work. Use brief or query to locate code, tree for layout, read for exact source, knowledge for project records, neighbors and impact for dependencies, and check to verify changes. Open only relevant results.";
 
     internal static async Task<int> RunAsync(
@@ -76,9 +78,9 @@ internal static class SessionHookCommand
         }
 
         using var brief = new StringWriter();
-        const int siteLimit = 3;
         var code = await BriefCommand.RunAsync(
-            [task, "--kernel", kernel, "--repository", repository, "--json", "--limit", siteLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+            [task, "--kernel", kernel, "--repository", repository, "--json", "--limit",
+                SearchCandidateLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)],
             brief, TextWriter.Null, cancellationToken).ConfigureAwait(false);
         var lines = new List<string>();
         if (code != ExitCodes.Success)
@@ -92,25 +94,28 @@ internal static class SessionHookCommand
             var root = result.RootElement;
             var sites = root.GetProperty("Sites").EnumerateArray()
                 .Where(site => !string.IsNullOrEmpty(site.GetProperty("RelativePath").GetString()))
-                .Select(site =>
+                .GroupBy(site => site.GetProperty("RelativePath").GetString()!, StringComparer.Ordinal)
+                .Take(MaxDistinctPaths)
+                .Select(group =>
                 {
+                    var site = group.First();
                     var line = site.GetProperty("Line");
                     var address = site.GetProperty("RelativePath").GetString() + (line.ValueKind == JsonValueKind.Number ? ":" + line : "");
-                    return Quote(address) + (site.GetProperty("Stale").GetBoolean() ? " (changed since indexing)" : "");
+                    return Quote(address) + (group.Any(item => item.GetProperty("Stale").GetBoolean()) ? " (stale)" : "");
                 }).ToArray();
             if (sites.Length > 0)
             {
-                lines.Add("Scout source pointers: " + string.Join(", ", sites));
+                lines.Add("Scout: " + string.Join(", ", sites));
             }
             else
             {
-                lines.Add("Scout found no source pointers. Search the repository and inspect project instructions.");
+                lines.Add("Scout: no matches. Search source and project instructions.");
             }
 
             var rules = root.GetProperty("Rules").EnumerateArray().Select(rule => Quote(rule.GetProperty("Id").GetString())).ToArray();
             if (rules.Length > 0)
             {
-                lines.Add("Scout applicable rule ids: " + string.Join(", ", rules) + ". Read the rules before editing.");
+                lines.Add("Rules: " + string.Join(", ", rules) + ". Read before editing.");
             }
             else if (root.GetProperty("RulesStatus").GetString() is { } status &&
                 (status.StartsWith("Rules could not be read", StringComparison.Ordinal) ||
