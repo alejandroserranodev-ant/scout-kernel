@@ -78,7 +78,33 @@ internal static class CheckCommand
         }
 
         var files = await ListFilesAsync(root, staged, cancellationToken).ConfigureAwait(false);
-        var violations = RuleChecker.Check(root, rules, files);
+        IReadOnlyList<RuleViolation> violations;
+        if (staged)
+        {
+            var snapshot = Path.Combine(Path.GetTempPath(), "scout-staged-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(snapshot);
+            try
+            {
+                var exported = await RunGitAsync(root,
+                    ["checkout-index", "--all", "--force", "--prefix=" + snapshot + Path.DirectorySeparatorChar],
+                    cancellationToken).ConfigureAwait(false);
+                if (exported is null)
+                {
+                    await error.WriteLineAsync("error: could not read the Git index for staged checks.").ConfigureAwait(false);
+                    return ExitCodes.Failure;
+                }
+
+                violations = RuleChecker.Check(snapshot, rules, files);
+            }
+            finally
+            {
+                Directory.Delete(snapshot, recursive: true);
+            }
+        }
+        else
+        {
+            violations = RuleChecker.Check(root, rules, files);
+        }
         var quotes = rules.ToDictionary(rule => rule.Id, rule => rule.Quote.Text, StringComparer.Ordinal);
         var blocking = violations.Count(violation => violation.Modality != RuleVocabulary.Should);
         var shown = violations.Take(limit).ToArray();
@@ -126,6 +152,11 @@ internal static class CheckCommand
         if (listed is not null)
         {
             return listed;
+        }
+
+        if (staged)
+        {
+            throw new InvalidOperationException("A Git repository is required for --staged.");
         }
 
         // Not a git repository: --staged has no meaning, and every file under the root is a candidate.

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Diagnostics;
 using Scout.Analysis.CSharp;
 using Scout.Cli.Commands;
 using Scout.Cli.Rules;
@@ -30,6 +31,11 @@ public sealed class RuleTests : IDisposable
     {
         if (Directory.Exists(root))
         {
+            foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+
             Directory.Delete(root, recursive: true);
         }
     }
@@ -151,6 +157,44 @@ public sealed class RuleTests : IDisposable
 
         var violation = Assert.Single(violations);
         Assert.Equal(("src/a.ts", 2), (violation.Path, violation.Line));
+    }
+
+    [Fact]
+    public async Task StagedCheckReadsTheIndexInsteadOfUnstagedEdits()
+    {
+        Write(".scout/rules/no-console-log.json", ValidRule);
+        Write("src/a.ts", "console.log(1);\n");
+        Git("init", "--quiet");
+        Git("add", "src/a.ts");
+        Write("src/a.ts", "const safe = 1;\n");
+
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var result = await CheckCommand.RunAsync(["--repository", root, "--staged"], output, error)
+            .ConfigureAwait(true);
+        Assert.Equal(ExitCodes.Violations, result);
+        Assert.Contains("src/a.ts:1", output.ToString(), StringComparison.Ordinal);
+
+        Git("add", "src/a.ts");
+        Write("src/a.ts", "console.log(1);\n");
+        output.GetStringBuilder().Clear();
+        result = await CheckCommand.RunAsync(["--repository", root, "--staged"], output, error)
+            .ConfigureAwait(true);
+        Assert.Equal(ExitCodes.Success, result);
+        Assert.Contains("0 violation(s)", output.ToString(), StringComparison.Ordinal);
+    }
+
+    private void Git(params string[] arguments)
+    {
+        var start = new ProcessStartInfo("git") { WorkingDirectory = root, UseShellExecute = false };
+        foreach (var argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var process = Process.Start(start)!;
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
     }
 
     [Fact]
