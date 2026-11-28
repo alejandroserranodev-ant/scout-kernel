@@ -19,10 +19,13 @@ internal static class RuleVocabulary
     internal const string Naming = "naming";
     internal const string Layering = "layering";
     internal const string LinkedTest = "linked-test";
+    internal const string IfBraces = "if-braces";
+    internal const string CSharp = "csharp";
+    internal const string TypeScript = "typescript";
 
     internal static readonly string[] Modalities = [Must, MustNot, Should];
     internal static readonly string[] States = [Proposed, Active, Retired];
-    internal static readonly string[] CheckTypes = [ForbiddenCall, Naming, Layering, LinkedTest];
+    internal static readonly string[] CheckTypes = [ForbiddenCall, Naming, Layering, LinkedTest, IfBraces];
 
     // The one parameter each check type needs. Kept here so the schema, the checker, and `rule propose` agree.
     internal static readonly IReadOnlyDictionary<string, string> CheckParameter = new Dictionary<string, string>
@@ -30,7 +33,8 @@ internal static class RuleVocabulary
         [ForbiddenCall] = "pattern",
         [Naming] = "pattern",
         [Layering] = "forbiddenImport",
-        [LinkedTest] = "testPath"
+        [LinkedTest] = "testPath",
+        [IfBraces] = "language"
     };
 }
 

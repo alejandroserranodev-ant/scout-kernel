@@ -43,6 +43,61 @@ public sealed class RuleTests : IDisposable
 
     private static string WithState(string state) => ValidRule.Replace("\"active\"", $"\"{state}\"", StringComparison.Ordinal);
 
+    [Theory]
+    [InlineData("typescript", "src/sample.ts", "declare const ok: boolean;\ndeclare function run(): void;")]
+    [InlineData("csharp", "src/sample.cs", "bool ok = true;\nvoid run() {}")]
+    public void ConditionalBraceRuleUsesSyntax(string language, string path, string declarations)
+    {
+        var rule = RuleStore.Parse($$"""
+            {"id":"conditional-braces","scope":["src/**"],"modality":"must",
+             "check":{"type":"if-braces","language":"{{language}}"},
+             "quote":{"text":"Use braces around conditional bodies.","source":"team policy"},
+             "state":"active","reviewed":"2026-11-28"}
+            """);
+        Write(path, declarations + "\n" + """
+            // if (ok) run();
+            if (ok)
+                run();
+            else if (ok) {
+                run();
+            }
+            else
+                run();
+            """);
+
+        Assert.Equal([4, 9], RuleChecker.Check(root, [rule], [path]).Select(violation => violation.Line));
+    }
+
+    [Fact]
+    public async Task CodexInstallBootstrapsLayoutAndPublishesActiveRules()
+    {
+        Write("AGENTS.md", "Existing guidance.\n");
+        Write("lib/orders/order.py", "class Order: pass\n");
+        Write(".scout/rules/no-console-log.json", ValidRule);
+        Write(".scout/rules/proposed-only.json", WithState(RuleVocabulary.Proposed)
+            .Replace("no-console-log", "proposed-only", StringComparison.Ordinal));
+        var kernel = Path.Combine(root, "generated.scout");
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        string[] install = ["codex", "--root", root, "--kernel", kernel];
+
+        Assert.Equal(ExitCodes.Success, await InstallCommand.RunAsync(install, output, error).ConfigureAwait(true));
+        var report = File.ReadAllText(Path.Combine(kernel, "KERNEL_REPORT.md"));
+        Assert.Contains("lib/orders/", report, StringComparison.Ordinal);
+        using var rules = JsonDocument.Parse(File.ReadAllText(Path.Combine(kernel, "rules", "index.json")));
+        Assert.Equal("no-console-log", rules.RootElement[0].GetProperty("id").GetString());
+        Assert.Equal(1, rules.RootElement.GetArrayLength());
+        var agents = Path.Combine(root, "AGENTS.md");
+        var installed = File.ReadAllText(agents);
+        Assert.Contains("Existing guidance.", installed, StringComparison.Ordinal);
+        Assert.Contains("scout brief", installed, StringComparison.Ordinal);
+        Assert.Equal(ExitCodes.Success, await InstallCommand.RunAsync(install, output, error).ConfigureAwait(true));
+        Assert.Equal(installed, File.ReadAllText(agents));
+        Assert.Equal(ExitCodes.Success, await InstallCommand.RunAsync(
+            ["codex", "--root", root, "--uninstall"], output, error).ConfigureAwait(true));
+        Assert.Equal("Existing guidance.", File.ReadAllText(agents).TrimEnd());
+    }
+
     [Fact]
     public void ParsesAValidRuleAndRoundTripsItsBytes()
     {

@@ -25,6 +25,7 @@ public sealed class RepositoryDiscovery
     };
 
     private readonly HashSet<string> includedExtensions;
+    private readonly bool includeAllFiles;
 
     /// <summary>
     /// Initializes a discovery instance for the supplied input extensions.
@@ -33,7 +34,13 @@ public sealed class RepositoryDiscovery
     /// Extensions contributed by active analyzers. The first-slice C# extensions are used when omitted.
     /// </param>
     public RepositoryDiscovery(IEnumerable<string>? includedExtensions = null)
+        : this(includedExtensions, includeAllFiles: false)
     {
+    }
+
+    internal RepositoryDiscovery(IEnumerable<string>? includedExtensions, bool includeAllFiles)
+    {
+        this.includeAllFiles = includeAllFiles;
         this.includedExtensions = new HashSet<string>(
             (includedExtensions ?? DefaultExtensions).Select(NormalizeExtension),
             StringComparer.OrdinalIgnoreCase);
@@ -119,7 +126,8 @@ public sealed class RepositoryDiscovery
 
             foreach (var file in files.Order(StringComparer.Ordinal))
             {
-                if (includedExtensions.Contains(Path.GetExtension(file)))
+                if (includedExtensions.Contains(Path.GetExtension(file)) ||
+                    (includeAllFiles && (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0))
                 {
                     yield return RepositoryPath.GetRelativePath(rootPath, file);
                 }

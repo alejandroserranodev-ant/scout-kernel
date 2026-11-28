@@ -745,10 +745,46 @@ export function analyze(request) {
   };
 }
 
+function checkIfBraces({ rootPath, paths }) {
+  const ts = loadTypeScript(rootPath);
+  if (!ts) {
+    throw new Error('The TypeScript compiler is required to check conditional braces.');
+  }
+
+  return Object.fromEntries(paths.map(relativePath => {
+    const absolutePath = path.resolve(rootPath, relativePath);
+    const source = ts.createSourceFile(absolutePath, readFileSync(absolutePath, 'utf8'), ts.ScriptTarget.Latest, true);
+    const lines = [];
+    const lineOf = offset => source.getLineAndCharacterOfPosition(offset).line + 1;
+    function visit(node) {
+      if (ts.isIfStatement(node)) {
+        if (!ts.isBlock(node.thenStatement)) {
+          lines.push(lineOf(node.getStart(source)));
+        }
+        const alternate = node.elseStatement;
+        if (alternate && !ts.isBlock(alternate) && !ts.isIfStatement(alternate)) {
+          const keyword = node.getChildren(source).find(child => child.kind === ts.SyntaxKind.ElseKeyword);
+          lines.push(lineOf((keyword ?? alternate).getStart(source)));
+        }
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(source);
+    return [relativePath, lines.sort((a, b) => a - b)];
+  }));
+}
+
 async function main() {
+  const checkingBraces = process.argv.includes('--check-if-braces');
   try {
-    process.stdout.write(JSON.stringify(analyze(JSON.parse(await readStdin()))));
+    const request = JSON.parse(await readStdin());
+    process.stdout.write(JSON.stringify(checkingBraces ? checkIfBraces(request) : analyze(request)));
   } catch (error) {
+    if (checkingBraces) {
+      process.stderr.write(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+      return;
+    }
     process.stdout.write(JSON.stringify(
       failure('TS_SIDECAR_FAILURE', error instanceof Error ? error.message : String(error))));
   }

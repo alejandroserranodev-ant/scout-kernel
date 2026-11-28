@@ -4,6 +4,7 @@ using Scout.Analysis.Css;
 using Scout.Analysis.Markdown;
 using Scout.Analysis.Sql;
 using Scout.Analysis.TypeScript;
+using Scout.Cli.Rules;
 using Scout.Core.Compilation;
 using Scout.Core.Retrieval;
 using Scout.Retrieval.Sqlite;
@@ -112,7 +113,11 @@ internal static class CompileCommand
         try
         {
             result = await compiler
-                .CompileAsync(new ScoutCompileRequest(repositoryPath, outputPath), cancellationToken)
+                .CompileAsync(new ScoutCompileRequest(repositoryPath, outputPath)
+                {
+                    RulesJson = RuleStore.Snapshot(Path.GetFullPath(repositoryPath)),
+                    AllowLayoutOnly = denseModel is null
+                }, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (DenseEmbeddingUnavailableException exception)

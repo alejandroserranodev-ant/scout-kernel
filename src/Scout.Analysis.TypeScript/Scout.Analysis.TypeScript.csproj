@@ -5,7 +5,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="sidecar\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="sidecar" />
+    <Content Include="sidecar\**\*" Exclude="sidecar\node_modules\.bin\**"
+             CopyToOutputDirectory="PreserveNewest" LinkBase="sidecar" />
   </ItemGroup>
 
   <PropertyGroup>

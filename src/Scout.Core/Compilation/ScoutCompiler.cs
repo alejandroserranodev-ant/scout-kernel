@@ -85,7 +85,7 @@ public sealed class ScoutCompiler
                     StringComparison.OrdinalIgnoreCase))))
             .ToArray();
 
-        if (applicableAnalyzers.Length == 0)
+        if (applicableAnalyzers.Length == 0 && !request.AllowLayoutOnly)
         {
             throw new InvalidOperationException("No configured language analyzer applies to the discovered repository inputs.");
         }
@@ -97,7 +97,8 @@ public sealed class ScoutCompiler
             contributions.Add(await analyzer.AnalyzeAsync(repository, cancellationToken).ConfigureAwait(false));
         }
 
-        if (contributions.All(contribution => contribution.Analyzer.Status == KnownAnalyzerStatuses.Failed))
+        if (contributions.Count > 0 &&
+            contributions.All(contribution => contribution.Analyzer.Status == KnownAnalyzerStatuses.Failed))
         {
             var reason = contributions
                 .SelectMany(contribution => contribution.Diagnostics)
@@ -106,9 +107,16 @@ public sealed class ScoutCompiler
             throw new InvalidOperationException($"Repository analysis failed: {reason}");
         }
 
-        if (!contributions.SelectMany(contribution => contribution.Projects).Any())
+        var layoutOnly = !contributions.Any(contribution => contribution.Projects.Count > 0);
+        if (layoutOnly && !request.AllowLayoutOnly)
         {
             throw new InvalidOperationException("Repository analysis did not discover a loadable source project.");
+        }
+
+        if (layoutOnly)
+        {
+            repository = await new RepositoryDiscovery(extensions, includeAllFiles: true)
+                .DiscoverAsync(request.RepositoryPath, cancellationToken).ConfigureAwait(false);
         }
 
         var createdAtUtc = timeProvider.GetUtcNow();
@@ -127,6 +135,13 @@ public sealed class ScoutCompiler
                 .Concat(contribution.Symbols.Select(fact => fact.Id)))
             .ToHashSet();
         var unresolvedDiagnostics = new List<AnalysisDiagnostic>();
+        if (layoutOnly)
+        {
+            const string code = "LAYOUT_ONLY";
+            unresolvedDiagnostics.Add(new AnalysisDiagnostic(
+                StructuralId.Create("diagnostic", "scout", code), "scout", KnownDiagnosticSeverities.Warning,
+                code, "No loadable source project was found. Consult the repository layout for file coverage."));
+        }
         var relationships = ResolveRelationships(contributions, declaredIds, unresolvedDiagnostics);
         var structural = new StructuralSnapshot(
             source,
@@ -151,6 +166,7 @@ public sealed class ScoutCompiler
             scoutVersion,
             indexWriter,
             denseModel,
+            request.RulesJson,
             cancellationToken).ConfigureAwait(false);
 
         return new ScoutCompilationResult(repository, structural, graph, intelligence, kernel);

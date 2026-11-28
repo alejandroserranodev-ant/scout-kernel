@@ -18,9 +18,9 @@ internal static class InstallCommand
         TextWriter error,
         CancellationToken cancellationToken = default)
     {
-        if (arguments.Count == 0 || arguments[0] != "claude")
+        if (arguments.Count == 0 || arguments[0] is not ("claude" or "codex"))
         {
-            return await Usage(error, "The install command currently supports only 'claude': scout install claude.")
+            return await Usage(error, "Choose an integration: scout install claude or scout install codex.")
                 .ConfigureAwait(false);
         }
 
@@ -30,6 +30,7 @@ internal static class InstallCommand
         var hookMatcher = ClaudeInstaller.DefaultHookMatcher;
         var dryRun = false;
         var uninstall = false;
+        var codex = arguments[0] == "codex";
 
         for (var index = 1; index < arguments.Count; index++)
         {
@@ -88,6 +89,18 @@ internal static class InstallCommand
             ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
             : Directory.GetCurrentDirectory();
         root = Path.GetFullPath(root);
+        if (codex && scope == ClaudeInstaller.UserScope)
+        {
+            return await Usage(error, "The Codex integration is installed per project.").ConfigureAwait(false);
+        }
+
+        if (codex && uninstall)
+        {
+            var removed = CodexProjectInstaller.Apply(root, kernelPath: null, dryRun);
+            await WriteTouched(output, dryRun, "Removed", removed).ConfigureAwait(false);
+            return ExitCodes.Success;
+        }
+
         var claudeDirectory = Path.Combine(root, ".claude");
         var claudeMdPath = scope == ClaudeInstaller.UserScope
             ? Path.Combine(claudeDirectory, "CLAUDE.md")
@@ -107,15 +120,39 @@ internal static class InstallCommand
             return ExitCodes.Success;
         }
 
-        if (string.IsNullOrWhiteSpace(kernelPath))
+        if (string.IsNullOrWhiteSpace(kernelPath) && scope == ClaudeInstaller.UserScope)
         {
             return await Usage(error, "The install command requires --kernel <path>.").ConfigureAwait(false);
         }
 
-        if (!Directory.Exists(kernelPath))
+        kernelPath = Path.GetFullPath(kernelPath ?? (Path.TrimEndingDirectorySeparator(root) + ".scout"));
+        if (!File.Exists(Path.Combine(kernelPath, "manifest.json")))
         {
-            await error.WriteLineAsync($"error: no kernel directory at '{kernelPath}'.").ConfigureAwait(false);
-            return ExitCodes.Failure;
+            if (scope == ClaudeInstaller.UserScope)
+            {
+                await error.WriteLineAsync($"error: no kernel manifest at '{kernelPath}'.").ConfigureAwait(false);
+                return ExitCodes.Failure;
+            }
+
+            if (dryRun)
+            {
+                await output.WriteLineAsync($"Would generate '{kernelPath}' and install the project integration.").ConfigureAwait(false);
+                return ExitCodes.Success;
+            }
+
+            var result = await CompileCommand.RunAsync([root, "--output", kernelPath], output, error, cancellationToken)
+                .ConfigureAwait(false);
+            if (result != ExitCodes.Success)
+            {
+                return result;
+            }
+        }
+
+        if (codex)
+        {
+            var touched = CodexProjectInstaller.Apply(root, kernelPath, dryRun);
+            await WriteTouched(output, dryRun, "Wrote", touched).ConfigureAwait(false);
+            return ExitCodes.Success;
         }
 
         var installResult = ClaudeInstaller.Install(new ClaudeInstaller.InstallOptions(
@@ -144,7 +181,7 @@ internal static class InstallCommand
     {
         await error.WriteLineAsync($"error: {message}").ConfigureAwait(false);
         await error.WriteLineAsync(
-            "usage: scout install claude --kernel <path> [--project|--user] [--root <path>] " +
+            "usage: scout install claude|codex [--kernel <path>] [--project|--user] [--root <path>] " +
             "[--hook-matcher <pattern>] [--dry-run] [--uninstall]")
             .ConfigureAwait(false);
         return ExitCodes.Usage;

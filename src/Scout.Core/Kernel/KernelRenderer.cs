@@ -9,15 +9,17 @@ namespace Scout.Core.Kernel;
 
 internal static class KernelRenderer
 {
-    private const string KernelVersion = "0.3.1";
+    private const string KernelVersion = "0.3.2";
     private const string DocumentationIndexPath = "documentation/index.json";
+    private const string RulesIndexPath = "rules/index.json";
 
     internal static IReadOnlyList<KernelArtifact> Render(
         RepositoryDescriptor repository,
         StructuralSnapshot structural,
         IntelligenceSnapshot intelligence,
         string scoutVersion,
-        RetrievalPublication? retrieval)
+        RetrievalPublication? retrieval,
+        string? rulesJson = null)
     {
         var moduleDetails = intelligence.Modules.ToDictionary(
             module => module.Id,
@@ -52,7 +54,7 @@ internal static class KernelRenderer
         var artifacts = new List<KernelArtifact>
         {
             KernelArtifact.Text("AGENTS.md", RenderAgents(intelligence, retrieval)),
-            KernelArtifact.Text("KERNEL.md", RenderKernel(repository, structural, intelligence, retrieval)),
+            KernelArtifact.Text("KERNEL.md", RenderKernel(repository, structural, intelligence, retrieval, rulesJson is not null)),
             KernelArtifact.Text(KernelReport.RelativePath, KernelReport.Render(repository, structural, intelligence)),
             KernelArtifact.Text("architecture/overview.md", RenderArchitecture(structural, intelligence, moduleDetails)),
             KernelArtifact.Text("agents/index.json", RenderAgentIndex(agents, agentDetails)),
@@ -74,6 +76,11 @@ internal static class KernelRenderer
             KernelArtifact.Text($"{RetrievalQuerySkillArtifacts.RelativeDirectory}/bin/scout-query.mjs", RetrievalQuerySkillArtifacts.RunnerScript),
             KernelArtifact.Text($"{RetrievalQuerySkillArtifacts.RelativeDirectory}/bin/lib/retrieval-engine.mjs", RetrievalQuerySkillArtifacts.RetrievalEngine)
         };
+
+        if (rulesJson is not null)
+        {
+            artifacts.Add(KernelArtifact.Text(RulesIndexPath, rulesJson));
+        }
 
         if (intelligence.DocumentedIntents.Count > 0)
         {
@@ -190,7 +197,8 @@ internal static class KernelRenderer
         RepositoryDescriptor repository,
         StructuralSnapshot structural,
         IntelligenceSnapshot intelligence,
-        RetrievalPublication? retrieval)
+        RetrievalPublication? retrieval,
+        bool hasRules)
     {
         var revision = repository.Revision.Value ?? "Unknown";
         var entry = retrieval is null
@@ -216,7 +224,7 @@ internal static class KernelRenderer
             - modules: `modules/index.json` ({intelligence.Modules.Count})
             - conventions: `conventions/index.json` ({intelligence.Conventions.Count})
             - contracts: `contracts/index.json` ({intelligence.Contracts.Count})
-            - evidence: `evidence/index.json`{DocumentationEntry(intelligence)}
+            - evidence: `evidence/index.json`{DocumentationEntry(intelligence)}{(hasRules ? $"\n- active rules: `{RulesIndexPath}`" : string.Empty)}
             - complete structural facts: `.internal/structural-ir.json`
 
             Unknown capabilities are explicit in the manifest. Structural counts: {structural.Projects.Count} projects, {structural.SourceFiles.Count} files, {DeclaredSymbolCount(structural)} symbols{TextLiteralClause(structural)}.

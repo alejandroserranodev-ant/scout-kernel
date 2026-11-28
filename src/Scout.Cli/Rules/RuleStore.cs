@@ -18,7 +18,7 @@ internal static class RuleStore
     private static readonly Regex IdPattern = new("^[a-z0-9][a-z0-9-]*$", RegexOptions.CultureInvariant);
 
     private static readonly string[] RuleKeys = ["id", "scope", "modality", "check", "quote", "state", "reviewed"];
-    private static readonly string[] CheckKeys = ["type", "pattern", "forbiddenImport", "testPath"];
+    private static readonly string[] CheckKeys = ["type", "pattern", "forbiddenImport", "testPath", "language"];
     private static readonly string[] QuoteKeys = ["text", "source"];
 
     internal static string DirectoryFor(string repositoryRoot) =>
@@ -95,7 +95,11 @@ internal static class RuleStore
         }
 
         var parameter = RequiredString(checkNode, parameterName);
-        if (type != RuleVocabulary.LinkedTest)
+        if (type == RuleVocabulary.IfBraces)
+        {
+            _ = OneOf(parameter, [RuleVocabulary.CSharp, RuleVocabulary.TypeScript], "check.language");
+        }
+        else if (type != RuleVocabulary.LinkedTest)
         {
             try
             {
@@ -140,6 +144,15 @@ internal static class RuleStore
     {
         Directory.CreateDirectory(DirectoryFor(repositoryRoot));
         File.WriteAllText(PathFor(repositoryRoot, rule.Id), Serialize(rule));
+    }
+
+    internal static string? Snapshot(string repositoryRoot)
+    {
+        var active = LoadAll(repositoryRoot).Where(rule => rule.State == RuleVocabulary.Active).ToArray();
+        return active.Length == 0
+            ? null
+            : new JsonArray(active.Select(rule => JsonNode.Parse(Serialize(rule))).ToArray())
+                .ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
     }
 
     private static string RequiredString(JsonObject node, string key) =>

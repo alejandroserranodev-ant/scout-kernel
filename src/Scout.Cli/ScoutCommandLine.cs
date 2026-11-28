@@ -12,6 +12,7 @@ internal static class ScoutCommandLine
           scout compile <repository> [--output <path>] [--no-index] [--update] [--embeddings ollama[:<model>]]
           scout update <repository> [--output <path>] [--no-index] [--embeddings ollama[:<model>]]
           scout query "<intent>" --kernel <path> [--limit <n>] [--kind contract|module|symbol|documentation|text|file] [--json] [--format compact] [--no-embeddings] [--profile]
+          scout git [--kernel <path>] pull|rebase|fetch [git arguments]
           scout brief "<task>" --kernel <path> [--repository <path>] [--limit <n>] [--max-tokens <n>] [--json] [--format compact]
           scout read "<symbol>"|"<file>:<start>-<end>" --kernel <path> [--repository <path>] [--max-lines <n>] [--json] [--format compact]
           scout neighbors "<symbol>" --kernel <path> [--depth <n>] [--path "<target>"] [--explain "<target>"] [--json] [--format compact]
@@ -20,7 +21,7 @@ internal static class ScoutCommandLine
           scout check [--repository <path>] [--staged] [--limit <n>] [--json]
           scout rule list|show|propose|approve|retire ...
           scout db check <repository> [--connection-env <VAR>] [--psql <command>] [--limit <n>] [--json]
-          scout install claude --kernel <path> [--project|--user] [--hook-matcher <pattern>] [--dry-run] [--uninstall]
+          scout install claude|codex [--root <path>] [--kernel <path>] [--dry-run] [--uninstall]
           scout --version
           scout --help
 
@@ -86,7 +87,7 @@ internal static class ScoutCommandLine
 
         rule
           Manages rules. Each one has a scope (globs), a modality (must, must_not, should), one mechanical check
-          (forbidden-call, naming, layering, linked-test), a verbatim quote with its source, a state (proposed,
+          (forbidden-call, naming, layering, linked-test, if-braces), a verbatim quote with its source, a state (proposed,
           active, retired) and a review date. `propose` only ever creates a proposal. `approve` makes it
           enforceable and needs a person typing the rule id at a terminal; a script or an agent cannot do it.
 
@@ -146,6 +147,8 @@ internal static class ScoutCommandLine
                     .RunAsync(rest, output, error, cancellationToken).ConfigureAwait(false),
                 UpdateCommand.Verb => await UpdateCommand
                     .RunAsync(rest, output, error, cancellationToken).ConfigureAwait(false),
+                GitCommand.Verb => await GitCommand
+                    .RunAsync(rest, output, error, cancellationToken).ConfigureAwait(false),
                 QueryCommand.Verb => await QueryCommand
                     .RunAsync(rest, output, error, cancellationToken).ConfigureAwait(false),
                 BriefCommand.Verb => await BriefCommand
@@ -177,7 +180,7 @@ internal static class ScoutCommandLine
             ArgumentException or
             DirectoryNotFoundException or
             IOException or
-            InvalidOperationException)
+            InvalidOperationException or Scout.Cli.Rules.RuleSchemaException)
         {
             await error.WriteLineAsync($"error: {exception.Message}").ConfigureAwait(false);
             return ExitCodes.Failure;

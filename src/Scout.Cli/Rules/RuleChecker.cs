@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Scout.Cli.Rules;
 
@@ -69,7 +71,13 @@ internal static class RuleChecker
         var activeRules = rules.Where(rule => rule.State == RuleVocabulary.Active).ToArray();
         var violations = new List<RuleViolation>();
 
-        foreach (var path in relativePaths.Order(StringComparer.Ordinal))
+        var paths = relativePaths.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var scriptRules = activeRules.Where(rule => rule.Check is
+            { Type: RuleVocabulary.IfBraces, Parameter: RuleVocabulary.TypeScript }).ToArray();
+        var scriptPaths = paths.Where(path => scriptRules.Any(rule => AppliesTo(rule, path)) &&
+            TypeScriptBraceCheck.Supports(path) && File.Exists(Path.Combine(repositoryRoot, path))).ToArray();
+        var scriptViolations = TypeScriptBraceCheck.Find(repositoryRoot, scriptPaths);
+        foreach (var path in paths)
         {
             var applicable = activeRules.Where(rule => AppliesTo(rule, path)).ToArray();
             if (applicable.Length == 0)
@@ -82,12 +90,31 @@ internal static class RuleChecker
 
             foreach (var rule in applicable)
             {
-                violations.AddRange(CheckOne(repositoryRoot, rule, path, lines));
+                if (rule.Check.Type == RuleVocabulary.IfBraces)
+                {
+                    var missingBraces = rule.Check.Parameter == RuleVocabulary.TypeScript
+                        ? scriptViolations.GetValueOrDefault(path) ?? []
+                        : Path.GetExtension(path).Equals(".cs", StringComparison.OrdinalIgnoreCase)
+                            ? FindCSharpBraces(lines) : [];
+                    violations.AddRange(missingBraces.Select(line =>
+                        new RuleViolation(rule.Id, rule.Modality, path, line, "Use braces around the conditional body.")));
+                }
+                else
+                {
+                    violations.AddRange(CheckOne(repositoryRoot, rule, path, lines));
+                }
             }
         }
 
         return violations;
     }
+
+    private static int[] FindCSharpBraces(string[] lines) =>
+        CSharpSyntaxTree.ParseText(string.Join('\n', lines)).GetRoot().DescendantNodes()
+            .Where(node => node is IfStatementSyntax { Statement: not BlockSyntax } ||
+                node is ElseClauseSyntax { Statement: not (IfStatementSyntax or BlockSyntax) })
+            .Select(node => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1)
+            .ToArray();
 
     private static IEnumerable<RuleViolation> CheckOne(string repositoryRoot, RuleDefinition rule, string path, string[] lines)
     {

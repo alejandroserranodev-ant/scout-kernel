@@ -5,6 +5,7 @@ using Scout.Analysis.Markdown;
 using Scout.Analysis.Sql;
 using Scout.Analysis.TypeScript;
 using Scout.Cli.Install;
+using Scout.Cli.Rules;
 using Scout.Core.Compilation;
 using Scout.Core.Retrieval;
 using Scout.Retrieval.Sqlite;
@@ -108,7 +109,11 @@ internal static class UpdateCommand
         try
         {
             result = await compiler
-                .CompileAsync(new ScoutCompileRequest(repositoryPath, outputPath), cancellationToken)
+                .CompileAsync(new ScoutCompileRequest(repositoryPath, outputPath)
+                {
+                    RulesJson = RuleStore.Snapshot(Path.GetFullPath(repositoryPath)),
+                    AllowLayoutOnly = denseModel is null
+                }, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (DenseEmbeddingUnavailableException exception)
@@ -151,25 +156,24 @@ internal static class UpdateCommand
                 .ConfigureAwait(false);
         }
 
-        await ResyncClaudeInstallAsync(result.Kernel.OutputPath, output).ConfigureAwait(false);
+        await ResyncClaudeInstallAsync(result.Repository.RootPath, result.Kernel.OutputPath, output).ConfigureAwait(false);
         return ExitCodes.Success;
     }
 
     // If `scout install claude` ran against this kernel before, its skills (generated fresh by every compile)
     // would otherwise go stale the moment the kernel they were copied from is replaced.
-    private static async Task ResyncClaudeInstallAsync(string kernelPath, TextWriter output)
+    private static async Task ResyncClaudeInstallAsync(string repositoryRoot, string kernelPath, TextWriter output)
     {
         var fullKernelPath = Path.GetFullPath(kernelPath);
-        var repositoryRoot = Path.GetDirectoryName(fullKernelPath);
         var candidateClaudeDirectories = new[]
         {
-            repositoryRoot is null ? null : Path.Combine(repositoryRoot, ".claude"),
+            Path.Combine(repositoryRoot, ".claude"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude")
         };
 
         foreach (var claudeDirectory in candidateClaudeDirectories)
         {
-            if (claudeDirectory is null || !Directory.Exists(claudeDirectory))
+            if (!Directory.Exists(claudeDirectory))
             {
                 continue;
             }

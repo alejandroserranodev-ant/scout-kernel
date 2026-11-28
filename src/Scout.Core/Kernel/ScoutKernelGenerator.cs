@@ -28,7 +28,7 @@ public static class ScoutKernelGenerator
     /// </param>
     /// <param name="cancellationToken">A token that cancels generation before publication.</param>
     /// <returns>The generated kernel location and artifact catalog.</returns>
-    public static async Task<KernelGenerationResult> GenerateAsync(
+    public static Task<KernelGenerationResult> GenerateAsync(
         RepositoryDescriptor repository,
         StructuralSnapshot structural,
         IntelligenceSnapshot intelligence,
@@ -36,7 +36,19 @@ public static class ScoutKernelGenerator
         string scoutVersion,
         IRetrievalIndexWriter? indexWriter = null,
         IDenseEmbeddingModel? denseModel = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        GenerateAsync(repository, structural, intelligence, outputPath, scoutVersion, indexWriter, denseModel, null, cancellationToken);
+
+    internal static async Task<KernelGenerationResult> GenerateAsync(
+        RepositoryDescriptor repository,
+        StructuralSnapshot structural,
+        IntelligenceSnapshot intelligence,
+        string outputPath,
+        string scoutVersion,
+        IRetrievalIndexWriter? indexWriter,
+        IDenseEmbeddingModel? denseModel,
+        string? rulesJson,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(structural);
@@ -55,7 +67,7 @@ public static class ScoutKernelGenerator
             : await BuildRetrievalAsync(structural, intelligence, repository, indexWriter, denseModel, cancellationToken)
                 .ConfigureAwait(false);
 
-        var artifacts = KernelRenderer.Render(repository, structural, intelligence, scoutVersion, retrieval);
+        var artifacts = KernelRenderer.Render(repository, structural, intelligence, scoutVersion, retrieval, rulesJson);
         await KernelFilePublisher.PublishAsync(fullOutputPath, artifacts, cancellationToken).ConfigureAwait(false);
         return new KernelGenerationResult(
             fullOutputPath,

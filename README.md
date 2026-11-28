@@ -326,6 +326,49 @@ Limits: the SQL files are read in path order and `DROP`/`ALTER ... DROP COLUMN` 
 dropped by a later migration can show up as `COLUMN_MISSING_IN_DATABASE`. Only schemas the files declare tables
 in are compared, so a platform's own schemas never drown real findings.
 
+### Install Scout for a project
+
+Build and install the .NET tool from this checkout. The TypeScript sidecar requires Node and its
+locked compiler dependency when packaging from source.
+
+```sh
+npm ci --ignore-scripts --prefix src/Scout.Analysis.TypeScript/sidecar
+dotnet pack src/Scout.Cli/Scout.Cli.csproj --output artifacts/scout
+dotnet tool install --global scout --add-source ./artifacts/scout
+```
+
+From the project root, run `scout install codex` to add project guidance to `AGENTS.md`, or
+`scout install claude` to add the Claude Code integration. Each command generates the sibling
+kernel if it is missing. Use `--root` from another directory or `--kernel` for a custom destination.
+Projects without a loadable analyzer project can use a layout-only kernel. Symbols and dependency
+navigation depend on language coverage.
+
+```sh
+scout git pull --rebase origin main
+scout git fetch origin release
+scout git rebase origin/release
+scout git --kernel ../custom.scout fetch origin master
+```
+
+The wrapper forwards Git arguments and refreshes the kernel after a successful command. It returns
+Git's failure status without rebuilding if Git fails. After a fetch it describes the current
+checkout. To index a different branch, switch to it or compile its worktree. Plain Git commands
+bypass the wrapper. Git provides no post-fetch hook.
+
+Active definitions in `.scout/rules/` are copied into the kernel's `rules/index.json` when it is
+compiled or updated. The source definitions remain versioned with the project and `scout check`
+reads them directly. To require conditional braces in JavaScript and TypeScript:
+
+```sh
+scout rule propose conditional-braces --scope "**/*.js,**/*.jsx,**/*.ts,**/*.tsx" --modality must --type if-braces --value typescript --quote "Use braces around conditional bodies." --source "Team style guide"
+scout rule approve conditional-braces
+scout update .
+scout check
+```
+
+Use language `csharp` and scope `**/*.cs` for C#. Both parsers allow an `else if` chain and check
+each arm. The TypeScript parser also supports `.mts`, `.cts`, `.mjs`, and `.cjs`.
+
 ### Use Scout from Claude Code
 
 `scout mcp` runs a stdio MCP server exposing exactly three tools — `scout_brief`, `scout_read`,
@@ -341,7 +384,7 @@ claude mcp add scout -- scout mcp
 
 (the JSON is a `.mcp.json` at the project root). Each tool takes the kernel path as an argument.
 
-`scout install claude --kernel <path> [--project|--user] [--hook-matcher <pattern>] [--dry-run] [--uninstall]`
+`scout install claude [--kernel <path>] [--project|--user] [--hook-matcher <pattern>] [--dry-run] [--uninstall]`
 wires a kernel into Claude Code without hand-editing anything:
 
 - a CLAUDE.md section of at most 15 lines between `<!-- scout:begin -->` and `<!-- scout:end -->`;
