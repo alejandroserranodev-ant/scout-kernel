@@ -20,6 +20,10 @@ public sealed class SessionHookTests
         ScoutSessionHooks.SaveBinding(Path.Combine(root, "." + client), kernel, dryRun: false);
         KnowledgeStore.Save(root, new KnowledgeEntry("port-project", "workflow", "Migration workflow", "docs/port.md",
             "Copy the schema before switching clients."), replace: false);
+        using var compileOutput = new StringWriter();
+        using var compileError = new StringWriter();
+        Assert.Equal(ExitCodes.Success, await CompileCommand.RunAsync(
+            [root, "--output", kernel], compileOutput, compileError, CancellationToken.None).ConfigureAwait(true));
         var nested = Path.Combine(root, "src");
         Directory.CreateDirectory(nested);
 
@@ -27,7 +31,7 @@ public sealed class SessionHookTests
         Assert.Contains(JsonSerializer.Serialize(kernel), start, StringComparison.Ordinal);
         Assert.Contains("impact", start, StringComparison.Ordinal);
         var context = await InvokeAsync(client, "UserPromptSubmit", nested, "find the migration workflow").ConfigureAwait(true);
-        Assert.Contains("port-project", context, StringComparison.Ordinal);
+        Assert.Contains(".scout/knowledge/port-project.json", context, StringComparison.Ordinal);
         Assert.DoesNotContain("Copy the schema", context, StringComparison.Ordinal);
         Assert.DoesNotContain("find the migration workflow", context, StringComparison.Ordinal);
     }

@@ -400,8 +400,9 @@ scout knowledge show orders-schema
 ```
 
 Query results show the id, category, title and source. Open an individual result to read its
-content. Use `--replace` on add to update an existing id. Queries see local changes immediately.
-`scout update .` publishes a snapshot for readers using `--kernel <path>`. Active mechanical
+content. Use `--replace` on add to update an existing id. Adding an entry refreshes the installed
+kernel when one exists. Normal queries search one index for code and knowledge. Direct edits to
+knowledge files require `scout update .` to refresh the index. Active mechanical
 rules are searchable under `rule:<id>`. A knowledge entry can describe a rule, but only
 `.scout/rules/` definitions are enforced by `scout check`.
 

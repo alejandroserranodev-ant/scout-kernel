@@ -1,4 +1,5 @@
 using Scout.Core.Intelligence;
+using System.Text.Json;
 using Scout.Core.Ir;
 using Scout.Core.Repository;
 using Scout.Core.Retrieval;
@@ -65,7 +66,7 @@ public static class ScoutKernelGenerator
 
         var retrieval = indexWriter is null
             ? null
-            : await BuildRetrievalAsync(structural, intelligence, repository, indexWriter, denseModel, cancellationToken)
+            : await BuildRetrievalAsync(structural, intelligence, repository, indexWriter, denseModel, knowledgeJson, cancellationToken)
                 .ConfigureAwait(false);
 
         var artifacts = KernelRenderer.Render(repository, structural, intelligence, scoutVersion, retrieval, rulesJson, knowledgeJson);
@@ -115,6 +116,7 @@ public static class ScoutKernelGenerator
         RepositoryDescriptor repository,
         IRetrievalIndexWriter indexWriter,
         IDenseEmbeddingModel? denseModel,
+        string? knowledgeJson,
         CancellationToken cancellationToken)
     {
         var contents = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -132,7 +134,30 @@ public static class ScoutKernelGenerator
             }
         }
 
-        var cards = RetrievalCardCompiler.Compile(structural, intelligence, FileVocabulary.Build(contents));
+        var cards = RetrievalCardCompiler.Compile(structural, intelligence, FileVocabulary.Build(contents)).ToList();
+        if (knowledgeJson is not null)
+        {
+            using var knowledge = JsonDocument.Parse(knowledgeJson);
+            foreach (var entry in knowledge.RootElement.EnumerateArray())
+            {
+                var id = entry.GetProperty("id").GetString()!;
+                var kind = entry.GetProperty("kind").GetString()!;
+                var title = entry.GetProperty("title").GetString()!;
+                var source = entry.GetProperty("source").GetString()!;
+                var body = entry.GetProperty("body").GetString()!;
+                var path = id.StartsWith("rule:", StringComparison.Ordinal)
+                    ? ".scout/rules/" + id["rule:".Length..] + ".json"
+                    : ".scout/knowledge/" + id + ".json";
+                var terms = IdentifierTokenizer.Tokenize(body)
+                    .Where(term => term.Length >= FileVocabulary.MinimumTermLength)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray();
+                cards.Add(new RetrievalCard("knowledge:" + id, KnownCardKinds.Knowledge, title, path,
+                    $"{kind} ({id}), source: {source}", 0,
+                    [new RetrievalFacet(KnownFacetNames.BodyTerms, string.Join(' ', terms))],
+                    [id, kind, source], "knowledge/index.json"));
+            }
+        }
         var index = RetrievalIndex.Build(cards, new LexicalEmbeddingModel())
             .WithEdges(RetrievalEdges.Build(structural, intelligence, cards));
         if (denseModel is not null)

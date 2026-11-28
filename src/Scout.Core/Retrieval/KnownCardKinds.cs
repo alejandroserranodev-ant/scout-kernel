@@ -22,4 +22,7 @@ public static class KnownCardKinds
 
     /// <summary>A source file as a whole: what it declares, reads and shows, so a question reaches the file to open.</summary>
     public const string File = "file";
+
+    /// <summary>Project-maintained workflow, schema, rule, or other knowledge.</summary>
+    public const string Knowledge = "knowledge";
 }

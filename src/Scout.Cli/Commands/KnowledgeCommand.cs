@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Scout.Cli.Knowledge;
+using Scout.Cli.Install;
+using Scout.Cli.Rules;
 
 namespace Scout.Cli.Commands;
 
@@ -66,8 +68,32 @@ internal static partial class KnowledgeCommand
 
             var body = await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
             KnowledgeStore.Save(repository, new KnowledgeEntry(target, kind, title, source, body), replace);
-            await output.WriteLineAsync($"Saved {KnowledgeStore.DirectoryPath}/{target}.json. Search it now with scout knowledge query.")
-                .ConfigureAwait(false);
+            await output.WriteLineAsync($"Saved {KnowledgeStore.DirectoryPath}/{target}.json.").ConfigureAwait(false);
+            var configured = ScoutSessionHooks.Resolve(repository, "codex") ?? ScoutSessionHooks.Resolve(repository, "claude");
+            var defaultKernel = Path.TrimEndingDirectorySeparator(repository) + ".scout";
+            var refreshKernel = configured is { } binding && Path.GetFullPath(binding.Repository) == repository
+                ? binding.Kernel : defaultKernel;
+            if (File.Exists(Path.Combine(refreshKernel, "manifest.json")))
+            {
+                int update;
+                try
+                {
+                    update = await UpdateCommand.RunAsync(
+                        [repository, "--output", refreshKernel], output, error, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is IOException or InvalidOperationException or RuleSchemaException)
+                {
+                    await error.WriteLineAsync($"The entry was saved, but the kernel refresh failed: {exception.Message}")
+                        .ConfigureAwait(false);
+                    return ExitCodes.Failure;
+                }
+                if (update != ExitCodes.Success)
+                {
+                    await error.WriteLineAsync("The entry was saved, but the kernel refresh failed. Run scout update.")
+                        .ConfigureAwait(false);
+                    return update;
+                }
+            }
             return ExitCodes.Success;
         }
 
