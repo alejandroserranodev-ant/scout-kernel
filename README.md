@@ -379,6 +379,25 @@ scout check
 Use language `csharp` and scope `**/*.cs` for C#. Both parsers allow an `else if` chain and check
 each arm. The TypeScript parser also supports `.mts`, `.cts`, `.mjs`, and `.cjs`.
 
+### Add searchable project knowledge
+
+From the repository root, add a document with an id, category and source. Categories are
+project-defined. Use `workflow` for a process, `schema` for a database structure or `rule` for
+human guidance. Commit the JSON files in `.scout/knowledge/` to share them with the team.
+
+```sh
+scout knowledge add port-project --kind workflow --title "Port a project" --source docs/port.md --file docs/port.md
+scout knowledge add orders-schema --kind schema --title "Orders database" --source db/schema.sql --file db/schema.sql
+scout knowledge query "project migration" --kind workflow
+scout knowledge show orders-schema
+```
+
+Query results show the id, category, title and source. Open an individual result to read its
+content. Use `--replace` on add to update an existing id. Queries see local changes immediately.
+`scout update .` publishes a snapshot for readers using `--kernel <path>`. Active mechanical
+rules are searchable under `rule:<id>`. A knowledge entry can describe a rule, but only
+`.scout/rules/` definitions are enforced by `scout check`.
+
 ### Use Scout from Claude Code
 
 `scout mcp` runs a stdio MCP server exposing exactly three tools — `scout_brief`, `scout_read`,

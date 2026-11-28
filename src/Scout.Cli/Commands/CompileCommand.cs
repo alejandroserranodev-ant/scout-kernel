@@ -5,6 +5,7 @@ using Scout.Analysis.Markdown;
 using Scout.Analysis.Sql;
 using Scout.Analysis.TypeScript;
 using Scout.Cli.Rules;
+using Scout.Cli.Knowledge;
 using Scout.Core.Compilation;
 using Scout.Core.Retrieval;
 using Scout.Retrieval.Sqlite;
@@ -116,6 +117,7 @@ internal static class CompileCommand
                 .CompileAsync(new ScoutCompileRequest(repositoryPath, outputPath)
                 {
                     RulesJson = RuleStore.Snapshot(Path.GetFullPath(repositoryPath)),
+                    KnowledgeJson = KnowledgeStore.Snapshot(Path.GetFullPath(repositoryPath)),
                     AllowLayoutOnly = denseModel is null
                 }, cancellationToken)
                 .ConfigureAwait(false);

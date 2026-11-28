@@ -281,6 +281,7 @@ internal static class ClaudeInstaller
                 $"{kernelPath}` over blind grep+read.",
             $"Kernel index: `{kernelPath}/KERNEL.md`.",
             $"For the file layout, run `scout tree --kernel \"{kernelPath}\"`.",
+            "Search project workflows, schema notes and rules with `scout knowledge query \"<topic>\"`.",
             "Run `scout check` to verify active rules. Use `scout git --kernel \"" + kernelPath +
                 "\"` with pull, fetch or rebase to refresh the kernel.",
             SectionEndMarker

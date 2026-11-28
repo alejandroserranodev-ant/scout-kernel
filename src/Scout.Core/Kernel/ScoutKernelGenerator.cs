@@ -37,7 +37,7 @@ public static class ScoutKernelGenerator
         IRetrievalIndexWriter? indexWriter = null,
         IDenseEmbeddingModel? denseModel = null,
         CancellationToken cancellationToken = default) =>
-        GenerateAsync(repository, structural, intelligence, outputPath, scoutVersion, indexWriter, denseModel, null, cancellationToken);
+        GenerateAsync(repository, structural, intelligence, outputPath, scoutVersion, indexWriter, denseModel, null, null, cancellationToken);
 
     internal static async Task<KernelGenerationResult> GenerateAsync(
         RepositoryDescriptor repository,
@@ -48,6 +48,7 @@ public static class ScoutKernelGenerator
         IRetrievalIndexWriter? indexWriter,
         IDenseEmbeddingModel? denseModel,
         string? rulesJson,
+        string? knowledgeJson,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
@@ -67,7 +68,7 @@ public static class ScoutKernelGenerator
             : await BuildRetrievalAsync(structural, intelligence, repository, indexWriter, denseModel, cancellationToken)
                 .ConfigureAwait(false);
 
-        var artifacts = KernelRenderer.Render(repository, structural, intelligence, scoutVersion, retrieval, rulesJson);
+        var artifacts = KernelRenderer.Render(repository, structural, intelligence, scoutVersion, retrieval, rulesJson, knowledgeJson);
         await KernelFilePublisher.PublishAsync(fullOutputPath, artifacts, cancellationToken).ConfigureAwait(false);
         return new KernelGenerationResult(
             fullOutputPath,

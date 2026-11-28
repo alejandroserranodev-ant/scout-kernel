@@ -23,6 +23,7 @@ internal static class CodexProjectInstaller
             "## Scout kernel",
             $"From the repository root, run `scout brief \"<task>\" --kernel \"{relative}\" --repository . --format compact` for an unfamiliar task.",
             $"Use `scout tree --kernel \"{relative}\"` for layout and `{relative}/KERNEL.md` for active rules. Run `scout check` to verify edits.",
+            "Search project workflows, schema notes and rules with `scout knowledge query \"<topic>\"`.",
             $"Use `scout git --kernel \"{relative}\"` followed by the Git operation and arguments to refresh the kernel.",
             End);
         var updated = start >= 0

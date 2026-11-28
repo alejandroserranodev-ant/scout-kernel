@@ -167,6 +167,7 @@ public sealed class ScoutCompiler
             indexWriter,
             denseModel,
             request.RulesJson,
+            request.KnowledgeJson,
             cancellationToken).ConfigureAwait(false);
 
         return new ScoutCompilationResult(repository, structural, graph, intelligence, kernel);

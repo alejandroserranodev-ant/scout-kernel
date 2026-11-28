@@ -10,6 +10,9 @@ public sealed record ScoutCompileRequest(string RepositoryPath, string? OutputPa
     /// <summary>A serialized snapshot of active rules validated by the caller.</summary>
     public string? RulesJson { get; init; }
 
+    /// <summary>A serialized snapshot of project knowledge supplied by the caller.</summary>
+    public string? KnowledgeJson { get; init; }
+
     /// <summary>Permit an inventory-only kernel when no loadable project was found.</summary>
     public bool AllowLayoutOnly { get; init; }
 }
