@@ -343,6 +343,13 @@ kernel if it is missing. Use `--root` from another directory or `--kernel` for a
 Projects without a loadable analyzer project can use a layout-only kernel. Symbols and dependency
 navigation depend on language coverage.
 
+Project installation registers session-start and prompt-submit hooks in the host's project settings.
+Start a new session after installation. In Codex, review and trust the new hook definitions once
+in the host's hook review. Subsequent prompts get a bounded set of Scout source pointers,
+applicable rule IDs and knowledge references when matches exist. The agent can use the tree,
+source reads, dependency graph and rule checks as needed during the task. No slash command is
+required for ordinary prompts.
+
 Use `scout tree` to orient yourself before opening files. It lists paths in the compiled inventory,
 including files outside analyzer coverage, and respects Git ignores and discovery exclusions.
 Pass a repository-relative directory to see only the relevant subtree. The default view shows two

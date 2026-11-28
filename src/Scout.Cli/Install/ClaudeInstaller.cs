@@ -59,6 +59,11 @@ internal static class ClaudeInstaller
         var hookScriptPath = Path.Combine(options.ClaudeDirectory, HookScriptRelativePath);
         var settingsJson = ReadJsonObject(settingsPath);
         var settingsChanged = AddHook(settingsJson, options.HookMatcher, hookScriptPath);
+        if (options.Scope == ProjectScope)
+        {
+            settingsChanged |= ScoutSessionHooks.Configure(settingsJson, "claude", install: true);
+            touched.AddRange(ScoutSessionHooks.SaveBinding(options.ClaudeDirectory, kernelPath, options.DryRun));
+        }
         if (settingsChanged)
         {
             touched.Add(settingsPath);
@@ -156,6 +161,7 @@ internal static class ClaudeInstaller
         {
             var settingsJson = ReadJsonObject(settingsPath);
             var removed = RemoveHook(settingsJson, hookScriptPath);
+            removed |= ScoutSessionHooks.Configure(settingsJson, "claude", install: false);
             if (removed)
             {
                 touched.Add(settingsPath);
@@ -172,6 +178,8 @@ internal static class ClaudeInstaller
                 }
             }
         }
+
+        touched.AddRange(ScoutSessionHooks.SaveBinding(claudeDirectory, kernel: null, dryRun));
 
         if (File.Exists(hookScriptPath))
         {
@@ -277,11 +285,12 @@ internal static class ClaudeInstaller
             SectionBeginMarker,
             "## Scout Kernel",
             $"A compiled Scout Kernel for this project lives at `{kernelPath}`.",
-            "Prefer `scout_brief` / `scout_read` / `scout_neighbors` (MCP) or `scout query \"<task>\" --kernel " +
-                $"{kernelPath}` over blind grep+read.",
+            "Use Scout context automatically. If context is absent for a project task, use `scout_brief` (MCP) or `scout query \"<task>\" --kernel " +
+                $"\"{kernelPath}\"`.",
             $"Kernel index: `{kernelPath}/KERNEL.md`.",
             $"For the file layout, run `scout tree --kernel \"{kernelPath}\"`.",
             "Search project workflows, schema notes and rules with `scout knowledge query \"<topic>\"`.",
+            "Use read for exact source, neighbors and impact for dependencies, and check to verify edits.",
             "Run `scout check` to verify active rules. Use `scout git --kernel \"" + kernelPath +
                 "\"` with pull, fetch or rebase to refresh the kernel.",
             SectionEndMarker

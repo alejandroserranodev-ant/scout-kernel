@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
 namespace Scout.Cli.Install;
 
 internal static class CodexProjectInstaller
@@ -21,24 +24,41 @@ internal static class CodexProjectInstaller
         var section = relative is null ? string.Empty : string.Join(newline,
             Begin,
             "## Scout kernel",
-            $"From the repository root, run `scout brief \"<task>\" --kernel \"{relative}\" --repository . --format compact` for an unfamiliar task.",
-            $"Use `scout tree --kernel \"{relative}\"` for layout and `{relative}/KERNEL.md` for active rules. Run `scout check` to verify edits.",
-            "Search project workflows, schema notes and rules with `scout knowledge query \"<topic>\"`.",
+            $"Scout runs on session start and each prompt. Use its context automatically. If context is absent for a project task, run `scout brief \"<task>\" --kernel \"{relative}\" --repository . --format compact`.",
+            "Use tree for layout, read for exact source, knowledge query for project records, neighbors and impact for dependencies, and check to verify edits.",
+            $"The kernel index is `{relative}/KERNEL.md`.",
             $"Use `scout git --kernel \"{relative}\"` followed by the Git operation and arguments to refresh the kernel.",
             End);
         var updated = start >= 0
             ? original[..start] + section + original[(end + End.Length)..]
             : kernelPath is null ? original : original + (original.Length == 0 ? string.Empty : newline + newline) + section + newline;
-        if (updated == original)
+        var configDirectory = Path.Combine(root, ".codex");
+        var hooksPath = Path.Combine(configDirectory, "hooks.json");
+        var hooks = File.Exists(hooksPath)
+            ? JsonNode.Parse(File.ReadAllText(hooksPath)) as JsonObject
+                ?? throw new InvalidOperationException("Expected a JSON object in the project hooks file.")
+            : new JsonObject();
+        var touched = new List<string>();
+        if (ScoutSessionHooks.Configure(hooks, "codex", install: kernelPath is not null))
         {
-            return [];
+            touched.Add(hooksPath);
+            if (!dryRun)
+            {
+                Directory.CreateDirectory(configDirectory);
+                File.WriteAllText(hooksPath, hooks.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+            }
         }
 
-        if (!dryRun)
+        touched.AddRange(ScoutSessionHooks.SaveBinding(configDirectory, kernelPath, dryRun));
+        if (updated != original)
         {
-            File.WriteAllText(file, updated);
+            touched.Add(file);
+            if (!dryRun)
+            {
+                File.WriteAllText(file, updated);
+            }
         }
 
-        return [file];
+        return touched.ToArray();
     }
 }

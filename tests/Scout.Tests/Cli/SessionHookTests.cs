@@ -1,0 +1,59 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Scout.Cli.Commands;
+using Scout.Cli.Install;
+using Scout.Cli.Knowledge;
+using Scout.Tests.Support;
+
+namespace Scout.Tests.Cli;
+
+public sealed class SessionHookTests
+{
+    [Theory]
+    [InlineData("codex")]
+    [InlineData("claude")]
+    public async Task EmitsScopedContextForStartupAndAnOrdinaryPrompt(string client)
+    {
+        using var project = TemporaryRepository.CopyFixture("MinimalMarkdownRepository", "session-hook");
+        var root = project.RootPath;
+        var kernel = Path.Combine(project.WorkspacePath, "custom kernel.scout");
+        ScoutSessionHooks.SaveBinding(Path.Combine(root, "." + client), kernel, dryRun: false);
+        KnowledgeStore.Save(root, new KnowledgeEntry("port-project", "workflow", "Migration workflow", "docs/port.md",
+            "Copy the schema before switching clients."), replace: false);
+        var nested = Path.Combine(root, "src");
+        Directory.CreateDirectory(nested);
+
+        var start = await InvokeAsync(client, "SessionStart", nested, null).ConfigureAwait(true);
+        Assert.Contains(JsonSerializer.Serialize(kernel), start, StringComparison.Ordinal);
+        Assert.Contains("impact", start, StringComparison.Ordinal);
+        var context = await InvokeAsync(client, "UserPromptSubmit", nested, "find the migration workflow").ConfigureAwait(true);
+        Assert.Contains("port-project", context, StringComparison.Ordinal);
+        Assert.DoesNotContain("Copy the schema", context, StringComparison.Ordinal);
+        Assert.DoesNotContain("find the migration workflow", context, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReinstallAndUninstallPreserveOtherHandlers()
+    {
+        var settings = JsonNode.Parse("""
+            {"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"other-hook"}]}]}}
+            """)!.AsObject();
+        var original = settings.ToJsonString();
+        Assert.True(ScoutSessionHooks.Configure(settings, "codex", install: true));
+        Assert.False(ScoutSessionHooks.Configure(settings, "codex", install: true));
+        Assert.True(ScoutSessionHooks.Configure(settings, "codex", install: false));
+        Assert.Equal(original, settings.ToJsonString());
+    }
+
+    private static async Task<string> InvokeAsync(string client, string eventName, string cwd, string? prompt)
+    {
+        using var input = new StringReader(JsonSerializer.Serialize(new { cwd, hook_event_name = eventName, prompt }));
+        using var output = new StringWriter();
+        Assert.Equal(ExitCodes.Success, await SessionHookCommand.RunAsync([client], input, output, CancellationToken.None)
+            .ConfigureAwait(true));
+        using var result = JsonDocument.Parse(output.ToString());
+        var hook = result.RootElement.GetProperty("hookSpecificOutput");
+        Assert.Equal(eventName, hook.GetProperty("hookEventName").GetString());
+        return hook.GetProperty("additionalContext").GetString()!;
+    }
+}

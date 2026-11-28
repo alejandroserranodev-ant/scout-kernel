@@ -157,6 +157,8 @@ internal static class ScoutCommandLine
                     .RunAsync(rest, output, error, cancellationToken).ConfigureAwait(false),
                 KnowledgeCommand.Verb => await KnowledgeCommand
                     .RunAsync(rest, output, error, cancellationToken).ConfigureAwait(false),
+                SessionHookCommand.Verb => await SessionHookCommand
+                    .RunAsync(rest, Console.In, output, cancellationToken).ConfigureAwait(false),
                 BriefCommand.Verb => await BriefCommand
                     .RunAsync(rest, output, error, cancellationToken).ConfigureAwait(false),
                 ReadCommand.Verb => await ReadCommand
