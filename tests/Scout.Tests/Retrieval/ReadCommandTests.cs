@@ -36,6 +36,34 @@ public sealed class ReadCommandTests
     }
 
     [Fact]
+    public async Task ReadsAMethodBodyWithoutItsSiblings()
+    {
+        using var repository = TemporaryRepository.CopyFixture("MinimalCSharpRepository", "read-method");
+        repository.WriteFile("src/Billing/Domain/Totals.cs", """
+            namespace Billing.Domain;
+            public static class Totals
+            {
+                public static int CountInvoices()
+                {
+                    return 42;
+                }
+
+                public static int CountOrders() => 0;
+            }
+            """);
+        var (kernel, repositoryRoot) = await CompileMinimalCSharpKernelAsync(repository).ConfigureAwait(true);
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var exitCode = await ReadCommand.RunAsync(
+            ["CountInvoices", "--kernel", kernel, "--repository", repositoryRoot], output, error).ConfigureAwait(true);
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        Assert.Contains("return 42;", output.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("CountOrders", output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ReadsAnExplicitFileRangeWithoutTouchingTheIndex()
     {
         using var repository = TemporaryRepository.CopyFixture("MinimalCSharpRepository", "read-file-range");

@@ -37,6 +37,7 @@ internal static class QueryCommand
         string? kind = null;
         var limit = DefaultLimit;
         var asJson = false;
+        var compact = false;
         var lexicalOnly = false;
         var profile = false;
 
@@ -75,6 +76,15 @@ internal static class QueryCommand
 
                 case "--json":
                     asJson = true;
+                    break;
+
+                case "--format":
+                    if (++index >= arguments.Count || arguments[index] != "compact")
+                    {
+                        return await Usage(error, "The --format option only accepts 'compact'.").ConfigureAwait(false);
+                    }
+
+                    compact = true;
                     break;
 
                 case "--no-embeddings":
@@ -143,7 +153,8 @@ internal static class QueryCommand
             await error.WriteLineAsync($"notice: {result.Notice}").ConfigureAwait(false);
         }
 
-        await output.WriteLineAsync(asJson ? RenderJson(intent, result) : RenderText(intent, result.Hits))
+        await output.WriteLineAsync(asJson ? RenderJson(intent, result)
+                : compact && result.Hits.Count > 0 ? RenderCompact(result.Hits) : RenderText(intent, result.Hits))
             .ConfigureAwait(false);
         return ExitCodes.Success;
     }
@@ -190,6 +201,15 @@ internal static class QueryCommand
             },
             JsonOptions);
     }
+
+    private static string RenderCompact(IReadOnlyList<RetrievalHit> hits) =>
+        string.Join('\n', hits.Select(hit =>
+        {
+            var card = hit.Card;
+            var line = card.Facets.FirstOrDefault(facet => facet.Name == KnownFacetNames.Line).Value;
+            var location = card.RelativePath.Length == 0 ? card.Detail : card.RelativePath;
+            return $"[{card.Kind}] {card.Name} {location}{(line is null ? string.Empty : ":" + line)}".TrimEnd();
+        }));
 
     private static string RenderText(string intent, IReadOnlyList<RetrievalHit> hits)
     {

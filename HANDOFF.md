@@ -4,6 +4,11 @@ Read this first. It says what Scout is for, how it is built, how to work in it, 
 and what is left. Everything here is verifiable in the repository; where a claim comes from a
 measurement, the report that holds it is named.
 
+Start with the directory summary in `KERNEL_REPORT.md` when the layout is unfamiliar. Use
+`scout query --format compact` for short location pointers, `scout read` for the relevant
+declaration, and `scout impact` to find dependents before changing a shared declaration.
+The directory summary reflects compiler discovery and lists up to 12 directory prefixes.
+
 ## 1. Goal (and the only success test)
 
 Scout compiles a repository into a queryable **kernel** so a coding agent (Claude Code or any
@@ -12,9 +17,10 @@ Scout — and that must be **demonstrated by measurement**, not asserted.
 
 Anything that does not save tokens, time, or errors is out of scope.
 
-Decision rule (in `tooling/bench/config.json`, `minimumTokenSavingsRate`, proposed `0.3`): after
-Phase 3, if the with-Scout arm does not save at least that fraction of tokens at equal-or-better
-hit rate, **stop and report instead of building further**.
+The retrieval gate uses `minimumTokenSavingsRate` in `tooling/bench/config.json` and requires
+equal-or-better hit rate and mean file recall against ranked grep. Compare compact Scout results
+with ranked grep paths. The separate manual gate covers complete tasks and code quality. If the
+retrieval gate fails, stop and report before adding more capabilities.
 
 **Current honest status:** on the 6-file synthetic corpus Scout costs *more* tokens than naive
 grep+read (about -85.6% "savings", equal 90.5% hit rate;
@@ -107,8 +113,8 @@ Processes, in order:
 3. **Locate and read** (`scout brief`, `scout read`): `brief` is one retrieval call formatted as
    edit sites within a token budget. `read` resolves a symbol or `file:start-end` and reads the
    **live** repository, warning when the file hash differs from compile time.
-4. **Neighbors** (`scout neighbors`, provisional): walks each card's `Related` names (a one-hop
-   reader/read signal, not a typed edge) for depth, `--path`, `--explain`.
+4. **Graph** (`scout neighbors`, `scout impact`): traverses typed edges in the SQLite index.
+   Use `neighbors` for adjacent declarations and `impact` for transitive dependents.
 5. **MCP** (`scout mcp`): hand-rolled JSON-RPC 2.0 over stdio (`initialize`, `tools/list`,
    `tools/call`) exposing exactly `scout_brief`, `scout_read`, `scout_neighbors`. Each tool builds
    the same arguments its CLI command parses and calls that command's `RunAsync`, so there is one
@@ -181,10 +187,8 @@ goal is only reachable with a long-lived process (the MCP server).
 
 Known defects and limits (also in the README):
 
-- A method's recorded line range is its name token only (Roslyn `ISymbol.Locations`); types span
-  their whole body. `read` reports `MaybeHeaderOnly` instead of faking a body. Fix: record the
-  declaring syntax node span for members in `CSharpFactExtractor.AddDeclaredSymbol`.
-- `neighbors` cannot tell edge kind or direction; it only sees `Related` names.
+- Recompile older kernels to get C# member ranges from Roslyn declaration syntax when available.
+  The analyzer falls back to the symbol location when Roslyn supplies no matching syntax.
 - The 13-case real-project golden set (10/13 recall) was lost; rebuild it from real bug reports in
   `tooling/eval/local/` only if a concrete need arises. Do not invent cases afterwards.
 - `update` rebuilds everything and never compares fingerprints.
@@ -195,7 +199,7 @@ Known defects and limits (also in the README):
 
 - `scout mcp`: hand-rolled stdio JSON-RPC server, exactly 3 tools; tests in `tests/Scout.Tests/Cli/McpServerTests.cs`.
   Each tool call reopens SQLite (~100 ms); add a connection cache only if a measurement justifies it.
-- `scout neighbors` (provisional) has tests in `NeighborsCommandTests.cs`.
+- `scout neighbors` has tests in `NeighborsCommandTests.cs`.
 - `scout install claude [--project|--user] [--root] [--hook-matcher] [--dry-run] [--uninstall]`
   (`src/Scout.Cli/Install/`): CLAUDE.md section (max 15 lines, marker-delimited), non-blocking PreToolUse hook
   (max 3 lines), skill copies, manifest `.claude/scout-install-manifest.json` (no timestamps, so installs are
@@ -207,13 +211,11 @@ Known defects and limits (also in the README):
 
 ## 7. What remains, in priority order
 
-A. **Prove the value (blocking).** Write a local manifest in `tooling/bench/local/` for a real,
-   large repository and run `bench.mjs`; then run the 5-task with/without-Scout protocol in
+A. **Prove the value (blocking).** Run `bench.mjs` against real local manifests. The benchmark
+   compares compact pointers with ranked grep paths at the same result limit and gates on hit rate,
+   mean file recall and approximate output tokens. Then run the with/without-Scout protocol in
    `tooling/bench/manual-measurement-guide.md`, summing real tokens with `measure-transcript.mjs`.
-   Consider reducing default `scout query` output (it returns up to 8 full cards even for tiny
-   repositories) — a compact format (`--format compact`) is only partly wired (`brief`, `read`,
-   `neighbors`), not yet `query`.
-B. **Phase 4 rules.** `.scout/rules/*.yaml` with a closed JSON schema (id, scope, modality
+B. **Phase 4 rules (original design, implemented with JSON as noted above).** Closed schema (id, scope, modality
    must|must_not|should, check type, verbatim quote with source anchor, state
    proposed|active|retired, reviewed date). Check types: `forbidden-call`, `naming`, `layering`,
    `linked-test`. Commands `scout check [--staged] [--json]` and `scout rule
@@ -222,9 +224,7 @@ B. **Phase 4 rules.** `.scout/rules/*.yaml` with a closed JSON schema (id, scope
    touches the task's files. Regulation-derived rules: mechanical parts live as tests or schemas in
    the project, referenced via `linked-test`; interpretive text as quoted rules with a review date;
    never auto-activate.
-C. **Phase 5 graph.** `edges` table in `index.db` (schema version bump; old kernels get a clear
-   "recompile" message), replace the provisional `neighbors`, add `KERNEL_REPORT.md` (at most 100
-   lines, deterministic, linked from `KERNEL.md`, read on demand only).
+C. **Phase 5 graph.** Completed. See the phase table and the graph commands above.
 D. **Phase 6.** Incremental update by per-file hash with a byte-equivalence test against a full
    compile; non-blocking `post-commit` hook; optional watcher; real freshness from git.
 E. **Phase 7.** Per-project glossary in `.scout/scout.config.json`, tested on the benchmark before

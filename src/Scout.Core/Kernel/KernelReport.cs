@@ -16,6 +16,7 @@ internal static class KernelReport
     internal const int MaxLines = 100;
 
     private const int MaxLanguages = 8;
+    private const int MaxDirectories = 12;
     private const int MaxModules = 10;
     private const int MaxHubs = 10;
     private const int MaxUnknownAreas = 10;
@@ -55,6 +56,19 @@ internal static class KernelReport
             .Take(MaxLanguages))
         {
             lines.Add(Line($"- {group.Key}: {group.Count()}"));
+        }
+
+        lines.Add(string.Empty);
+        lines.Add("## Repository layout");
+        lines.Add(string.Empty);
+        lines.Add(Line($"- {repository.Files.Count} discovered inputs, including project manifests"));
+        foreach (var group in repository.Files
+            .GroupBy(file => DirectoryPrefix(file.RelativePath), StringComparer.Ordinal)
+            .OrderByDescending(group => group.Count())
+            .ThenBy(group => group.Key, StringComparer.Ordinal)
+            .Take(MaxDirectories))
+        {
+            lines.Add(Line($"- {group.Key}: {group.Count()} files"));
         }
 
         lines.Add(string.Empty);
@@ -108,6 +122,19 @@ internal static class KernelReport
     }
 
     private static bool IsDeclared(SymbolFact symbol) => symbol.SymbolKind != KnownSymbolKinds.TextLiteral;
+
+    // Show two directory levels so monorepo packages are visible even without an analyzer.
+    private static string DirectoryPrefix(string path)
+    {
+        var first = path.IndexOf('/');
+        if (first < 0)
+        {
+            return "(root)";
+        }
+
+        var second = path.IndexOf('/', first + 1);
+        return second < 0 ? path[..(first + 1)] : path[..(second + 1)];
+    }
 
     private static string Line(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
 

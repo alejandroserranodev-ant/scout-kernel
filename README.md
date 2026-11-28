@@ -241,7 +241,7 @@ The update path is the pipeline-friendly refresh mode: it writes a fresh kernel 
 ### Ask the kernel instead of reading it
 
 ```text
-dotnet run --project src/Scout.Cli -- query "<intent>" --kernel <kernel-path> [--limit <n>] [--kind contract|module|symbol|documentation|text|file] [--json] [--no-embeddings]
+dotnet run --project src/Scout.Cli -- query "<intent>" --kernel <kernel-path> [--limit <n>] [--kind contract|module|symbol|documentation|text|file] [--json] [--format compact] [--no-embeddings]
 ```
 
 ```text
@@ -285,7 +285,7 @@ dependency edges backwards (not `contains`). It is as complete as the analyzers'
 calls, and cross-language links they cannot observe are not counted, and an empty answer says so. Over MCP it is
 `scout_neighbors` with `impact: true`, so the server keeps its three tools.
 
-Every kernel also carries `KERNEL_REPORT.md` (at most 100 lines): size, files by language, largest modules, the most
+Every kernel also carries `KERNEL_REPORT.md` (at most 100 lines): size, files by language, a two-level directory summary based on file discovery, largest modules, the most
 depended-on declarations, unknown areas, and freshness. Open it on demand.
 
 ### Rules a machine can check
