@@ -162,9 +162,9 @@ internal static class BriefCommand
 
     private static BriefRule[] FindApplicableRules(string? repositoryRoot, IReadOnlyList<EditSite> sites, out string status)
     {
-        if (repositoryRoot is null)
+        if (repositoryRoot is null || !Directory.Exists(repositoryRoot))
         {
-            status = NoRulesDefined;
+            status = "Repository unavailable; applicable rules could not be determined.";
             return [];
         }
 
@@ -245,7 +245,7 @@ internal static class BriefCommand
         var absolutePath = Path.Combine(repositoryRoot, card.RelativePath.Replace('/', Path.DirectorySeparatorChar));
         if (!File.Exists(absolutePath))
         {
-            return false;
+            return true;
         }
 
         var liveHash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(absolutePath)));
@@ -316,7 +316,8 @@ internal static class BriefCommand
 
         if (sites.Count == 0)
         {
-            builder.Append("No edit site matched. The index matches wording, so try the identifiers you expect to exist.");
+            builder.AppendLine("No edit site matched. Try the identifiers you expect to exist.");
+            builder.Append("rules: ").Append(rulesStatus);
             return builder.ToString().TrimEnd();
         }
 

@@ -49,6 +49,17 @@ public sealed class SessionHookTests
         Assert.Equal(original, settings.ToJsonString());
     }
 
+    [Fact]
+    public async Task MissingKernelProducesAnActionableFallback()
+    {
+        using var project = TemporaryRepository.CopyFixture("MinimalMarkdownRepository", "session-missing");
+        ScoutSessionHooks.SaveBinding(Path.Combine(project.RootPath, ".codex"),
+            Path.Combine(project.WorkspacePath, "missing.scout"), dryRun: false);
+        var context = await InvokeAsync("codex", "UserPromptSubmit", project.RootPath, "find the checkout")
+            .ConfigureAwait(true);
+        Assert.Contains("search is unavailable", context, StringComparison.Ordinal);
+    }
+
     private static async Task<string> InvokeAsync(string client, string eventName, string cwd, string? prompt)
     {
         using var input = new StringReader(JsonSerializer.Serialize(new { cwd, hook_event_name = eventName, prompt }));

@@ -27,7 +27,7 @@ public sealed class BriefCommandTests
         using var output = new StringWriter();
         using var error = new StringWriter();
         var exitCode = await BriefCommand
-            .RunAsync(["invoice", "--kernel", kernel, "--json", "--limit", "5"], output, error)
+            .RunAsync(["invoice", "--kernel", kernel, "--repository", repository.RootPath, "--json", "--limit", "5"], output, error)
             .ConfigureAwait(true);
 
         Assert.Equal(ExitCodes.Success, exitCode);
@@ -66,5 +66,37 @@ public sealed class BriefCommandTests
         var exitCode = await BriefCommand.RunAsync(["a task"], output, error).ConfigureAwait(true);
 
         Assert.Equal(ExitCodes.Usage, exitCode);
+    }
+
+    [Fact]
+    public async Task ReportsDeletedIndexedFilesAsStale()
+    {
+        using var repository = TemporaryRepository.CopyFixture("MinimalCSharpRepository", "brief-deleted");
+        var kernel = await CompileMinimalCSharpKernelAsync(repository, "deleted.scout").ConfigureAwait(true);
+        File.Delete(Path.Combine(repository.RootPath, "src", "Billing", "Domain", "Invoice.cs"));
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        Assert.Equal(ExitCodes.Success, await BriefCommand.RunAsync(
+            ["Invoice", "--kernel", kernel, "--repository", repository.RootPath, "--json", "--limit", "10"],
+            output, error).ConfigureAwait(true));
+        var sites = JsonDocument.Parse(output.ToString()).RootElement.GetProperty("Sites").EnumerateArray();
+        Assert.Contains(sites, site => site.GetProperty("RelativePath").GetString() == "src/Billing/Domain/Invoice.cs" &&
+            site.GetProperty("Stale").GetBoolean());
+    }
+
+    [Fact]
+    public async Task WarnsWhenTheRepositoryForRulesIsUnavailable()
+    {
+        using var repository = TemporaryRepository.CopyFixture("MinimalCSharpRepository", "brief-no-repo");
+        var kernel = await CompileMinimalCSharpKernelAsync(repository, "brief-no-repo.scout").ConfigureAwait(true);
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        Assert.Equal(ExitCodes.Success, await BriefCommand.RunAsync(
+            ["invoice", "--kernel", kernel, "--repository", Path.Combine(repository.WorkspacePath, "missing"), "--json"],
+            output, error).ConfigureAwait(true));
+        var answer = JsonDocument.Parse(output.ToString()).RootElement;
+        Assert.Contains("could not be determined", answer.GetProperty("RulesStatus").GetString(), StringComparison.Ordinal);
     }
 }

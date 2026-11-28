@@ -22,7 +22,12 @@ equal-or-better hit rate and mean file recall against ranked grep. Compare compa
 with ranked grep paths. The separate manual gate covers complete tasks and code quality. If the
 retrieval gate fails, stop and report before adding more capabilities.
 
-**Current retrieval validation:** two rebuilt TypeScript-heavy kernels (693 and 781 source
+**Latest retrieval recheck:** on 25 local historical tasks, the current kernel returned 36.0%
+mean file recall and ranked grep returned 26.7%. Both achieved 24.0% complete task hit rate.
+Compact Scout output was approximately 4,775 tokens against 1,760 for ranked paths. The retrieval
+gate remains failed. This measures retrieval output, not complete agent tasks or code quality.
+
+**Previous retrieval validation:** two rebuilt TypeScript-heavy kernels (693 and 781 source
 files) were evaluated against 25 and 13 tasks drawn from local commit histories. At eight
 results per query, Scout found 36.0% and 17.3% of expected files, compared with 28.7% and
 15.4% for ranked grep. Compact Scout output cost about 4,773 and 2,098 estimated tokens,

@@ -73,6 +73,11 @@ internal static class SessionHookCommand
             [task, "--kernel", kernel, "--repository", repository, "--json", "--limit", siteLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)],
             brief, TextWriter.Null, cancellationToken).ConfigureAwait(false);
         var lines = new List<string>();
+        if (code != ExitCodes.Success)
+        {
+            return "Scout search is unavailable. Inspect project instructions and source directly, and refresh the kernel.";
+        }
+
         if (code == ExitCodes.Success)
         {
             using var result = JsonDocument.Parse(brief.ToString());
@@ -89,11 +94,21 @@ internal static class SessionHookCommand
             {
                 lines.Add("Scout source pointers: " + string.Join(", ", sites));
             }
+            else
+            {
+                lines.Add("Scout found no source pointers. Search the repository and inspect project instructions.");
+            }
 
             var rules = root.GetProperty("Rules").EnumerateArray().Select(rule => Quote(rule.GetProperty("Id").GetString())).ToArray();
             if (rules.Length > 0)
             {
                 lines.Add("Scout applicable rule ids: " + string.Join(", ", rules) + ". Read the rules before editing.");
+            }
+            else if (root.GetProperty("RulesStatus").GetString() is { } status &&
+                (status.StartsWith("Rules could not be read", StringComparison.Ordinal) ||
+                 status.StartsWith("Repository unavailable", StringComparison.Ordinal)))
+            {
+                lines.Add("Scout could not determine applicable rules. Inspect project instructions.");
             }
         }
 
