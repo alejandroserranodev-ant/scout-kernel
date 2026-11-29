@@ -142,8 +142,12 @@ internal static class BriefCommand
         var repositoryRoot = repositoryPath ?? InferRepositoryRoot(kernelPath);
 
         using var database = SqliteRetrievalDatabase.Open(
-            indexPath, new LexicalEmbeddingModel(), _ => null);
+            indexPath, new LexicalEmbeddingModel(), EmbeddingProviders.ForIndex);
         var result = await database.SearchAsync(task, limit, kind: null, cancellationToken).ConfigureAwait(false);
+        if (result.Notice is not null)
+        {
+            await error.WriteLineAsync($"notice: {result.Notice}").ConfigureAwait(false);
+        }
 
         var sites = result.Hits.Select(hit => BuildSite(hit, repositoryRoot)).ToList();
         var budgetChars = maxTokens * CharsPerTokenApprox;

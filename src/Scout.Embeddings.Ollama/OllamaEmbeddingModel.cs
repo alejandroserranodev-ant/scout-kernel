@@ -35,12 +35,13 @@ public sealed class OllamaEmbeddingModel : IDenseEmbeddingModel
     /// The HTTP client to use, with its base address set. When omitted, a client for the local Ollama endpoint is
     /// created from <c>OLLAMA_HOST</c>, as Ollama's own tools do.
     /// </param>
-    public OllamaEmbeddingModel(string model = DefaultModel, HttpClient? client = null)
+    /// <param name="timeout">Optional timeout for a client created by this model.</param>
+    public OllamaEmbeddingModel(string model = DefaultModel, HttpClient? client = null, TimeSpan? timeout = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
 
         this.model = model.Trim();
-        this.client = client ?? CreateClient();
+        this.client = client ?? CreateClient(timeout);
     }
 
     /// <inheritdoc />
@@ -51,19 +52,20 @@ public sealed class OllamaEmbeddingModel : IDenseEmbeddingModel
     /// </summary>
     /// <param name="specification"><c>ollama</c>, or <c>ollama:&lt;model&gt;</c>.</param>
     /// <param name="client">An optional HTTP client, for tests.</param>
+    /// <param name="timeout">Optional timeout for a client created by this model.</param>
     /// <returns>The model, or <see langword="null"/> when the text names another provider.</returns>
-    public static OllamaEmbeddingModel? TryParse(string specification, HttpClient? client = null)
+    public static OllamaEmbeddingModel? TryParse(string specification, HttpClient? client = null, TimeSpan? timeout = null)
     {
         ArgumentNullException.ThrowIfNull(specification);
 
         var text = specification.Trim();
         if (string.Equals(text, "ollama", StringComparison.OrdinalIgnoreCase))
         {
-            return new OllamaEmbeddingModel(DefaultModel, client);
+            return new OllamaEmbeddingModel(DefaultModel, client, timeout);
         }
 
         return text.StartsWith(IdPrefix, StringComparison.OrdinalIgnoreCase) && text.Length > IdPrefix.Length
-            ? new OllamaEmbeddingModel(text[IdPrefix.Length..], client)
+            ? new OllamaEmbeddingModel(text[IdPrefix.Length..], client, timeout)
             : null;
     }
 
@@ -83,11 +85,11 @@ public sealed class OllamaEmbeddingModel : IDenseEmbeddingModel
         return vectors;
     }
 
-    private static HttpClient CreateClient()
+    private static HttpClient CreateClient(TimeSpan? timeout)
     {
         var host = Environment.GetEnvironmentVariable("OLLAMA_HOST");
         var endpoint = string.IsNullOrWhiteSpace(host) ? DefaultEndpoint : NormalizeHost(host.Trim());
-        return new HttpClient { BaseAddress = new Uri(endpoint), Timeout = TimeSpan.FromMinutes(5) };
+        return new HttpClient { BaseAddress = new Uri(endpoint), Timeout = timeout ?? TimeSpan.FromMinutes(5) };
     }
 
     // OLLAMA_HOST is commonly a bare "host:port", sometimes "0.0.0.0", which names where a server listens

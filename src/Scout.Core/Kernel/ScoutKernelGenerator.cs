@@ -162,8 +162,13 @@ public static class ScoutKernelGenerator
             .WithEdges(RetrievalEdges.Build(structural, intelligence, cards));
         if (denseModel is not null)
         {
+            var linesByPath = contents.ToDictionary(
+                pair => pair.Key,
+                pair => (IReadOnlyList<string>)pair.Value.Split('\n'),
+                StringComparer.Ordinal);
             var vectors = await denseModel
-                .EmbedAsync(cards.Select(DenseText.Build).ToArray(), cancellationToken)
+                .EmbedAsync(cards.Select(card => DenseText.BuildWithSource(
+                    card, linesByPath.GetValueOrDefault(card.RelativePath))).ToArray(), cancellationToken)
                 .ConfigureAwait(false);
             index = index.WithDense(new DenseIndex(denseModel.ModelId, vectors));
         }

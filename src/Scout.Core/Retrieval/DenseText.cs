@@ -13,6 +13,7 @@ namespace Scout.Core.Retrieval;
 public static class DenseText
 {
     private const int MaxLength = 500;
+    private const int MaxSourceCharacters = 1500;
 
     /// <summary>
     /// Builds the text for a card.
@@ -37,5 +38,41 @@ public static class DenseText
         }
 
         return builder.Length <= MaxLength ? builder.ToString() : builder.ToString(0, MaxLength);
+    }
+
+    /// <summary>Builds bounded embedding input using a card's source range when available.</summary>
+    /// <param name="card">The card to describe.</param>
+    /// <param name="sourceLines">Lines from the live source file at compile time.</param>
+    /// <returns>A description followed by a bounded source excerpt for the local model.</returns>
+    public static string BuildWithSource(RetrievalCard card, IReadOnlyList<string>? sourceLines)
+    {
+        var description = Build(card);
+        if (sourceLines is null || sourceLines.Count == 0 ||
+            card.Kind is not (KnownCardKinds.Symbol or KnownCardKinds.Contract or KnownCardKinds.File))
+        {
+            return description;
+        }
+
+        var startText = card.Facets.FirstOrDefault(facet => facet.Name == KnownFacetNames.Line).Value;
+        var endText = card.Facets.FirstOrDefault(facet => facet.Name == KnownFacetNames.EndLine).Value;
+        var start = int.TryParse(startText, out var startLine) ? startLine - 1 : 0;
+        var end = int.TryParse(endText, out var endLine) ? endLine : sourceLines.Count;
+        if (start < 0 || start >= sourceLines.Count || end <= start)
+        {
+            return description;
+        }
+
+        var excerpt = new StringBuilder();
+        for (var index = start; index < Math.Min(end, sourceLines.Count) && excerpt.Length < MaxSourceCharacters; index++)
+        {
+            excerpt.AppendLine(sourceLines[index]);
+        }
+
+        if (excerpt.Length > MaxSourceCharacters)
+        {
+            excerpt.Length = MaxSourceCharacters;
+        }
+
+        return description + "\nSource excerpt:\n" + excerpt;
     }
 }

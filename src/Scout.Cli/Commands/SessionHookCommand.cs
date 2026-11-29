@@ -78,11 +78,16 @@ internal static class SessionHookCommand
         }
 
         using var brief = new StringWriter();
+        using var briefError = new StringWriter();
         var code = await BriefCommand.RunAsync(
             [task, "--kernel", kernel, "--repository", repository, "--json", "--limit",
                 SearchCandidateLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)],
-            brief, TextWriter.Null, cancellationToken).ConfigureAwait(false);
+            brief, briefError, cancellationToken).ConfigureAwait(false);
         var lines = new List<string>();
+        if (briefError.ToString().Contains("notice:", StringComparison.Ordinal))
+        {
+            lines.Add("Scout semantic search unavailable; results use lexical search.");
+        }
         if (code != ExitCodes.Success)
         {
             return "Scout search is unavailable. Inspect project instructions and source directly, and refresh the kernel.";

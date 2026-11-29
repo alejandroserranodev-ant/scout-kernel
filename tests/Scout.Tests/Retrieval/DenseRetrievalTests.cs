@@ -6,6 +6,18 @@ namespace Scout.Tests.Retrieval;
 
 public sealed class DenseRetrievalTests
 {
+    [Fact]
+    public void DenseTextUsesTheRecordedSourceRangeAndCapsTheExcerpt()
+    {
+        var card = new RetrievalCard("test", KnownCardKinds.Symbol, "Calculate", "a.cs", "calculate total", 0,
+            [new RetrievalFacet(KnownFacetNames.Line, "2"), new RetrievalFacet(KnownFacetNames.EndLine, "3")]);
+        var text = DenseText.BuildWithSource(card, ["outside-before", "body-start", new string('x', 2000), "outside-after"]);
+        Assert.Contains("body-start", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("outside-before", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("outside-after", text, StringComparison.Ordinal);
+        Assert.True(text.Length < 2100);
+    }
+
     private static readonly RetrievalCard WaLink = Card("waLink", "symbol", "builds the address for a model", ["Hero", "ModelPanel"]);
     private static readonly RetrievalCard Unrelated = Card("computeTotal", "symbol", "sums the invoice lines", []);
     private static readonly RetrievalCard Business = Card("businessWhatsappLink", "symbol", "link to the sales number", []);

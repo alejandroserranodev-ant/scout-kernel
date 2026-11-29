@@ -50,5 +50,6 @@ internal static class EmbeddingProviders
     /// </summary>
     /// <param name="modelId">The dense model identifier recorded in the index.</param>
     /// <returns>The model, or <see langword="null"/> when this build of Scout does not know the provider.</returns>
-    internal static IDenseEmbeddingModel? ForIndex(string modelId) => OllamaEmbeddingModel.TryParse(modelId);
+    internal static IDenseEmbeddingModel? ForIndex(string modelId) =>
+        OllamaEmbeddingModel.TryParse(modelId, timeout: TimeSpan.FromSeconds(4));
 }

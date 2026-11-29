@@ -89,6 +89,17 @@ internal static class UpdateCommand
             return await Usage(error, "The --embeddings option adds vectors to the retrieval index, so it cannot be combined with --no-index.").ConfigureAwait(false);
         }
 
+        if (embeddings is null && !withoutIndex)
+        {
+            var existingKernel = outputPath ?? Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryPath)) + ".scout";
+            var indexPath = Path.Combine(existingKernel, "retrieval", "index.db");
+            if (File.Exists(indexPath))
+            {
+                using var existing = SqliteRetrievalDatabase.Open(indexPath, new LexicalEmbeddingModel());
+                embeddings = existing.DenseModelId;
+            }
+        }
+
         var denseModel = embeddings is null ? null : EmbeddingProviders.ForCompile(embeddings, error);
         if (embeddings is not null && denseModel is null)
         {

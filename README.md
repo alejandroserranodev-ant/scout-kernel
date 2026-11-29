@@ -472,7 +472,7 @@ flowchart LR
 - A symbol that is already a contract is not indexed twice, so it does not split similarity with its own richer card.
 - **Neighbour names are indexed on purpose.** An agent usually knows the symbol it is holding, not the boundary that governs it — so naming a consumer has to be enough to surface the contract above it.
 
-**Why an inverted index and not dense vectors:** with a vocabulary of identifiers, a query touches only the postings of its own terms. Cost follows the question, not the size of the repository.
+**Why an inverted index by default:** with a vocabulary of identifiers, a query touches only the postings of its own terms. Cost follows the question, not the size of the repository.
 
 **Why lexical TF-IDF by default:** it is deterministic, needs no network, no API key, and no download, so the kernel stays reproducible and self-contained. It is honest about its limit — **it matches wording, not meaning**. That costs less here than it would over prose, because identifiers, paths, and summaries share a vocabulary with the questions asked about them.
 
@@ -480,6 +480,12 @@ flowchart LR
 
 Lexical retrieval matches wording, so "whatsapp link" cannot find `waLink`: they share no word. A kernel built with
 `--embeddings ollama` also carries a **dense vector per card**, and a query is answered by fusing both rankings.
+When explicitly enabled, Scout embeds a bounded source excerpt for file and declaration cards alongside
+their descriptions. The selected local model receives that source text at compile time. The kernel
+stores vectors and location metadata, and reads the original files when source is requested.
+`scout brief` and session hooks use the same hybrid retrieval when the model is available. When it is
+unavailable they use lexical retrieval and report the fallback. `scout update` keeps the configured
+model and rebuilds vectors with its cache, so a refresh cannot silently discard the semantic index.
 
 ```text
 scout compile <repository> --embeddings ollama            # default model: bge-m3 (multilingual)
