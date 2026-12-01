@@ -48,7 +48,8 @@ internal static class WorkspaceIndexBuilder
             CREATE VIRTUAL TABLE files USING fts5(path UNINDEXED, name, body, {Tokenizer});
             CREATE VIRTUAL TABLE commits USING fts5(subject, body, hash UNINDEXED, original UNINDEXED, {Tokenizer});
             CREATE TABLE known_files(path TEXT PRIMARY KEY);
-            CREATE TABLE commit_files(hash TEXT NOT NULL, path TEXT NOT NULL);
+            CREATE VIRTUAL TABLE symbols USING fts5(words, name UNINDEXED, kind UNINDEXED, path UNINDEXED, line UNINDEXED, signature UNINDEXED, exported UNINDEXED, {Tokenizer});
+            CREATE TABLE commit_files(hash TEXT NOT NULL, path TEXT NOT NULL, added INTEGER NOT NULL DEFAULT 0);
             CREATE INDEX commit_files_path ON commit_files(path);
             CREATE INDEX commit_files_hash ON commit_files(hash);
             """);
@@ -70,12 +71,34 @@ internal static class WorkspaceIndexBuilder
             }
 
             Insert(connection, "INSERT INTO known_files(path) VALUES ($a)", path, null);
+            if (text is not null)
+            {
+                IndexOutline(connection, path, text);
+            }
             files++;
         }
 
         var (commits, hasGit) = await IndexHistoryAsync(connection, repository, cancellationToken).ConfigureAwait(false);
         transaction.Commit();
+        ReviewEngine.ForgetSeen(kernel);
         return new WorkspaceBuildSummary(files, commits, hasGit);
+    }
+
+    private static void IndexOutline(SqliteConnection connection, string path, string text)
+    {
+        foreach (var entry in FileOutline.Of(path, text))
+        {
+            using var insert = connection.CreateCommand();
+            insert.CommandText = "INSERT INTO symbols(words, name, kind, path, line, signature, exported) VALUES ($w, $n, $k, $p, $l, $s, $e)";
+            insert.Parameters.AddWithValue("$w", Words(entry.Kind == "text" ? entry.Signature : entry.Name));
+            insert.Parameters.AddWithValue("$n", entry.Name);
+            insert.Parameters.AddWithValue("$k", entry.Kind);
+            insert.Parameters.AddWithValue("$p", path);
+            insert.Parameters.AddWithValue("$l", entry.Line);
+            insert.Parameters.AddWithValue("$s", entry.Signature);
+            insert.Parameters.AddWithValue("$e", entry.Exported ? 1 : 0);
+            insert.ExecuteNonQuery();
+        }
     }
 
     private static string Words(string? text) =>
@@ -86,7 +109,7 @@ internal static class WorkspaceIndexBuilder
     {
         var log = await GitProcess.RunAsync(
             repository,
-            ["log", "--no-merges", "-n", MaxCommits.ToString(CultureInfo.InvariantCulture), "--name-only",
+            ["log", "--no-merges", "-n", MaxCommits.ToString(CultureInfo.InvariantCulture), "--name-status",
                 $"--format={CommitStart}%H{FieldSeparator}%s{FieldSeparator}%b{CommitEnd}"],
             cancellationToken).ConfigureAwait(false);
         if (log is null)

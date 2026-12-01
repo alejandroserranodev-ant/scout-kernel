@@ -7,8 +7,12 @@ internal static class ScoutSessionHooks
 {
     internal const string SessionStart = "SessionStart";
     internal const string UserPromptSubmit = "UserPromptSubmit";
+    internal const string PostToolUse = "PostToolUse";
+    private const string EditTools = "Edit|Write|MultiEdit";
+    private const int PlanTimeoutSeconds = 30;
+    private const int ReviewTimeoutSeconds = 20;
     private const string ConfigFile = "scout-session.json";
-    private static readonly string[] Events = [SessionStart, UserPromptSubmit];
+    private static readonly string[] Events = [SessionStart, UserPromptSubmit, PostToolUse];
     private static readonly JsonSerializerOptions Format = new() { WriteIndented = true };
 
     internal static bool Configure(JsonObject settings, string client, bool install)
@@ -38,16 +42,27 @@ internal static class ScoutSessionHooks
                     continue;
                 }
 
-                groups.Add(new JsonObject
+                var group = new JsonObject
                 {
                     ["hooks"] = new JsonArray(new JsonObject
                     {
                         ["type"] = "command",
                         ["command"] = command,
-                        ["timeout"] = 10,
-                        ["statusMessage"] = "Loading Scout project context"
+                        ["timeout"] = eventName switch { UserPromptSubmit => PlanTimeoutSeconds, PostToolUse => ReviewTimeoutSeconds, _ => 10 },
+                        ["statusMessage"] = eventName switch
+                        {
+                            UserPromptSubmit => "Scout is preparing the plan for this task",
+                            PostToolUse => "Scout is reviewing the edit",
+                            _ => "Loading Scout project context"
+                        }
                     })
-                });
+                };
+                if (eventName == PostToolUse)
+                {
+                    group["matcher"] = EditTools;
+                }
+
+                groups.Add(group);
                 if (groups.Parent is null)
                 {
                     hooks[eventName] = groups;
@@ -58,9 +73,9 @@ internal static class ScoutSessionHooks
             }
 
             var removed = false;
-            foreach (var group in groups.OfType<JsonObject>().ToArray())
+            foreach (var existing in groups.OfType<JsonObject>().ToArray())
             {
-                if (group["hooks"] is not JsonArray handlers)
+                if (existing["hooks"] is not JsonArray handlers)
                 {
                     continue;
                 }
@@ -76,7 +91,7 @@ internal static class ScoutSessionHooks
                     removed = true;
                     if (handlers.Count == 0)
                     {
-                        groups.Remove(group);
+                        groups.Remove(existing);
                     }
                 }
             }

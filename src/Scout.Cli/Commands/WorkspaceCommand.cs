@@ -12,6 +12,8 @@ internal static class WorkspaceCommand
 {
     internal const string IndexVerb = "index";
     internal const string LocateVerb = "locate";
+    internal const string ReviewVerb = "review";
+    internal const string StatsVerb = "stats";
 
     private const int DefaultLimit = 10;
 
@@ -73,11 +75,51 @@ internal static class WorkspaceCommand
         return ExitCodes.Success;
     }
 
-    private sealed record Arguments(string? Positional, string? Kernel, int Limit, bool Json, string? ExcludeCommit);
+    internal static async Task<int> RunReviewAsync(
+        IReadOnlyList<string> arguments, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        var parsed = Parse(arguments);
+        if (parsed.Positional is not { } file || parsed.Kernel is not { } kernel || parsed.Repository is not { } repository)
+        {
+            await error.WriteLineAsync("usage: scout review <file> --kernel <path> --repository <path>").ConfigureAwait(false);
+            return ExitCodes.Usage;
+        }
+
+        var root = Path.GetFullPath(repository);
+        var relative = Path.GetRelativePath(root, Path.GetFullPath(file, root)).Replace('\\', '/');
+        var findings = await ReviewEngine.ReviewFileAsync(root, Path.GetFullPath(kernel), relative, cancellationToken).ConfigureAwait(false);
+        foreach (var finding in findings)
+        {
+            await output.WriteLineAsync($"[{finding.Kind}] {finding.Message}").ConfigureAwait(false);
+        }
+
+        return ExitCodes.Success;
+    }
+
+    internal static async Task<int> RunStatsAsync(IReadOnlyList<string> arguments, TextWriter output, TextWriter error)
+    {
+        if (Parse(arguments).Kernel is not { } kernel)
+        {
+            await error.WriteLineAsync("usage: scout stats --kernel <path>").ConfigureAwait(false);
+            return ExitCodes.Usage;
+        }
+
+        var summary = Ledger.Summarize(Path.GetFullPath(kernel));
+        await output.WriteLineAsync(
+            $"plans pushed: {summary.Plans}; edit reviews with findings: {summary.Reviews}; text injected: ~{Ledger.Tokens(summary.InjectedChars)} tokens").ConfigureAwait(false);
+        foreach (var (kind, count) in summary.FindingKinds)
+        {
+            await output.WriteLineAsync($"  {kind}: {count}").ConfigureAwait(false);
+        }
+
+        return ExitCodes.Success;
+    }
+
+    private sealed record Arguments(string? Positional, string? Kernel, int Limit, bool Json, string? ExcludeCommit, string? Repository);
 
     private static Arguments Parse(IReadOnlyList<string> arguments)
     {
-        string? positional = null, kernel = null, exclude = null;
+        string? positional = null, kernel = null, exclude = null, repository = null;
         var limit = DefaultLimit;
         var json = false;
         for (var index = 0; index < arguments.Count; index++)
@@ -88,7 +130,7 @@ internal static class WorkspaceCommand
                     kernel = arguments[++index];
                     break;
                 case "--repository" when index + 1 < arguments.Count:
-                    index++;
+                    repository = arguments[++index];
                     break;
                 case "--exclude-commit" when index + 1 < arguments.Count:
                     exclude = arguments[++index];
@@ -106,6 +148,6 @@ internal static class WorkspaceCommand
             }
         }
 
-        return new Arguments(positional, kernel, limit, json, exclude);
+        return new Arguments(positional, kernel, limit, json, exclude, repository);
     }
 }

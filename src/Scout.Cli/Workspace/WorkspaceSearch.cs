@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
+using Scout.Core.Retrieval;
 
 namespace Scout.Cli.Workspace;
 
@@ -8,6 +9,15 @@ internal sealed record LocatedFile(string Path, double Score, IReadOnlyList<stri
 
 /// <summary>A past piece of work that resembles the task, and the files it changed.</summary>
 internal sealed record SimilarTask(string Hash, string Subject, IReadOnlyList<string> Files);
+
+/// <summary>An existing declaration, heading or wording that the task could reuse instead of writing again.</summary>
+internal sealed record Reusable(string Name, string Kind, string Path, int Line, string Signature);
+
+/// <summary>The last time the project added something like the task: what that work created and what it changed.</summary>
+internal sealed record Scaffold(string Hash, string Subject, IReadOnlyList<string> Created, IReadOnlyList<string> Changed);
+
+/// <summary>Files that share a name across several folders: the layout a feature has in this project, one file per layer.</summary>
+internal sealed record Slice(string Token, IReadOnlyList<string> Files, int Folders);
 
 internal sealed record Location(IReadOnlyList<LocatedFile> Files, IReadOnlyList<SimilarTask> Tasks);
 
@@ -34,6 +44,15 @@ internal sealed class WorkspaceSearch : IDisposable
     private const int ContentCandidates = 60;
     private const int HistoryCandidates = 10;
     private const int BulkCommitFiles = 60;
+    private const int PerFileReuseLimit = 2;
+    private const int ScaffoldMinimumFiles = 3;
+    private const int SliceMinimumTokenLength = 4;
+    private const double NearDuplicateSimilarity = 0.6;
+    private const int NearDuplicateSharedParts = 3;
+    private const int NearDuplicateLimit = 2;
+    private const int SliceMinimumFiles = 4;
+    private const int SliceMaximumFiles = 60;
+    private const int SliceMinimumFolders = 3;
 
     private readonly SqliteConnection connection;
 
@@ -172,6 +191,183 @@ internal sealed class WorkspaceSearch : IDisposable
         using var command = connection.CreateCommand();
         command.CommandText = sql;
         return Convert.ToDouble(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Exported declarations and wording that match the task's words, at most a few per file so one file cannot fill the list.</summary>
+    internal IReadOnlyList<Reusable> Reuse(string task, int limit)
+    {
+        var words = QueryWords.From(task);
+        if (words.Count == 0)
+        {
+            return [];
+        }
+
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT name, kind, path, line, signature FROM symbols
+            WHERE symbols MATCH $q AND exported = 1 AND kind NOT LIKE 'heading%' AND kind <> 'key' AND length(name) > 3
+            ORDER BY bm25(symbols) LIMIT {limit * PerFileReuseLimit * 4}
+            """;
+        command.Parameters.AddWithValue("$q", QueryWords.MatchAny(words));
+        using var reader = command.ExecuteReader();
+        var found = new List<Reusable>();
+        var perFile = new Dictionary<string, int>(StringComparer.Ordinal);
+        while (reader.Read() && found.Count < limit)
+        {
+            var path = reader.GetString(2);
+            perFile[path] = perFile.GetValueOrDefault(path) + 1;
+            if (perFile[path] <= PerFileReuseLimit)
+            {
+                found.Add(new Reusable(reader.GetString(0), reader.GetString(1), path, (int)reader.GetInt64(3), reader.GetString(4)));
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>Past commits that resemble the task and created several files: the project's own precedent for how such a thing is laid out.</summary>
+    internal IReadOnlyList<Scaffold> Scaffolds(string task, int limit, string? excludeHash = null)
+    {
+        var words = QueryWords.From(task);
+        if (words.Count == 0)
+        {
+            return [];
+        }
+
+        var candidates = new List<(string Hash, string Subject)>();
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = $"""
+                SELECT hash, original FROM commits
+                WHERE commits MATCH $q AND hash <> $x
+                AND hash IN (SELECT hash FROM commit_files WHERE added = 1 GROUP BY hash HAVING COUNT(*) BETWEEN {ScaffoldMinimumFiles} AND {BulkCommitFiles})
+                ORDER BY bm25(commits, {Fmt(SubjectFieldWeight)}, 1.0, 0.0, 0.0) LIMIT {limit}
+                """;
+            command.Parameters.AddWithValue("$q", QueryWords.MatchAny(words));
+            command.Parameters.AddWithValue("$x", excludeHash ?? string.Empty);
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                candidates.Add((reader.GetString(0), reader.GetString(1)));
+            }
+        }
+
+        return candidates.Select(candidate =>
+        {
+            var created = ChangedFiles(candidate.Hash, added: true);
+            var changed = ChangedFiles(candidate.Hash, added: false);
+            return new Scaffold(candidate.Hash, candidate.Subject, created, changed);
+        }).ToArray();
+    }
+
+    /// <summary>
+    /// The feature layout the anchors belong to: the name token (from the anchors' file names) shared by the most files that sit in the most
+    /// different folders. Listing those files shows which layers a feature of this project touches, without the project having to say so.
+    /// </summary>
+    internal static Slice? SliceOf(IEnumerable<string> anchors, IReadOnlyList<string> known)
+    {
+        var byToken = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var file in known)
+        {
+            foreach (var token in IdentifierTokenizer.Tokenize(Path.GetFileNameWithoutExtension(file)).Where(token => token.Length >= SliceMinimumTokenLength).Distinct(StringComparer.Ordinal))
+            {
+                if (!byToken.TryGetValue(token, out var files))
+                {
+                    byToken[token] = files = [];
+                }
+
+                files.Add(file);
+            }
+        }
+
+        var anchorTokens = anchors.SelectMany(anchor => IdentifierTokenizer.Tokenize(Path.GetFileNameWithoutExtension(anchor))).ToHashSet(StringComparer.Ordinal);
+        return anchorTokens
+            .Where(token => byToken.TryGetValue(token, out var files) && files.Count is >= SliceMinimumFiles and <= SliceMaximumFiles)
+            .Select(token => new Slice(token, byToken[token], byToken[token].Select(file => Path.GetDirectoryName(file)).Distinct().Count()))
+            .Where(slice => slice.Folders >= SliceMinimumFolders)
+            .OrderByDescending(slice => slice.Folders).ThenByDescending(slice => slice.Files.Count).ThenBy(slice => slice.Token, StringComparer.Ordinal)
+            .FirstOrDefault();
+    }
+
+    /// <summary>The declarations the index recorded for a file (name and signature), as they were when the index was built.</summary>
+    internal IReadOnlyDictionary<string, string> SymbolsOf(string path)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT name, signature FROM symbols WHERE path = $p AND exported = 1";
+        command.Parameters.AddWithValue("$p", path);
+        using var reader = command.ExecuteReader();
+        var symbols = new Dictionary<string, string>(StringComparer.Ordinal);
+        while (reader.Read())
+        {
+            symbols[reader.GetString(0)] = reader.GetString(1);
+        }
+
+        return symbols;
+    }
+
+    /// <summary>Exported declarations of other files whose name says nearly the same as `name`: candidates for "this already exists".</summary>
+    internal IReadOnlyList<Reusable> NearDuplicates(string name, string kind, string excludePath)
+    {
+        var parts = IdentifierTokenizer.Tokenize(name).Where(term => term.Length >= SliceMinimumTokenLength - 1).Distinct(StringComparer.Ordinal).ToArray();
+        var own = SplitParts(name);
+        if (own.Count < 2)
+        {
+            return [];
+        }
+
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT name, kind, path, line, signature FROM symbols WHERE symbols MATCH $q AND exported = 1 AND NOT (path = $p AND name = $n) AND kind NOT LIKE 'heading%' ORDER BY bm25(symbols) LIMIT 40";
+        command.Parameters.AddWithValue("$q", QueryWords.MatchAny(parts));
+        command.Parameters.AddWithValue("$p", excludePath);
+        command.Parameters.AddWithValue("$n", name);
+        using var reader = command.ExecuteReader();
+        var near = new List<Reusable>();
+        while (reader.Read())
+        {
+            var other = SplitParts(reader.GetString(0));
+            var shared = own.Intersect(other, StringComparer.Ordinal).Count();
+            var union = own.Union(other, StringComparer.Ordinal).Count();
+            var contained = shared == Math.Min(own.Count, other.Count);
+            if (reader.GetString(0) != name && reader.GetString(1) == kind && (shared >= NearDuplicateSharedParts && shared / (double)union >= NearDuplicateSimilarity || shared >= 2 && contained))
+            {
+                near.Add(new Reusable(reader.GetString(0), reader.GetString(1), reader.GetString(2), (int)reader.GetInt64(3), reader.GetString(4)));
+            }
+        }
+
+        return near.Take(NearDuplicateLimit).ToArray();
+    }
+
+    private static HashSet<string> SplitParts(string identifier) =>
+        IdentifierTokenizer.Tokenize(identifier).Where(term => !string.Equals(term, identifier, StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.Ordinal);
+
+    internal IReadOnlyList<string> KnownFiles()
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT path FROM known_files ORDER BY path";
+        using var reader = command.ExecuteReader();
+        var files = new List<string>();
+        while (reader.Read())
+        {
+            files.Add(reader.GetString(0));
+        }
+
+        return files;
+    }
+
+    private List<string> ChangedFiles(string hash, bool added)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT path FROM commit_files WHERE hash = $h AND added = $a ORDER BY path";
+        command.Parameters.AddWithValue("$h", hash);
+        command.Parameters.AddWithValue("$a", added ? 1 : 0);
+        using var reader = command.ExecuteReader();
+        var files = new List<string>();
+        while (reader.Read())
+        {
+            files.Add(reader.GetString(0));
+        }
+
+        return files;
     }
 
     private static string Fmt(double value) => value.ToString(CultureInfo.InvariantCulture);

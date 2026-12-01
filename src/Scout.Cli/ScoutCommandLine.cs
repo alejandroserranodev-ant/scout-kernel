@@ -163,6 +163,14 @@ internal static class ScoutCommandLine
                     .RunIndexAsync(rest, output, error, cancellationToken).ConfigureAwait(false),
                 WorkspaceCommand.LocateVerb => await WorkspaceCommand
                     .RunLocateAsync(rest, output, error, cancellationToken).ConfigureAwait(false),
+                WorkspaceCommand.ReviewVerb => await WorkspaceCommand
+                    .RunReviewAsync(rest, output, error, cancellationToken).ConfigureAwait(false),
+                WorkspaceCommand.StatsVerb => await WorkspaceCommand
+                    .RunStatsAsync(rest, output, error).ConfigureAwait(false),
+                PackCommand.PackVerb => await PackCommand
+                    .RunPackAsync(rest, output, error, cancellationToken).ConfigureAwait(false),
+                PackCommand.DigestVerb => await PackCommand
+                    .RunDigestAsync(rest, output, error).ConfigureAwait(false),
                 BriefCommand.Verb => await BriefCommand
                     .RunAsync(rest, output, error, cancellationToken).ConfigureAwait(false),
                 ReadCommand.Verb => await ReadCommand

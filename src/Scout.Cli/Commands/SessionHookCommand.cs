@@ -35,7 +35,9 @@ internal static class SessionHookCommand
             {
                 ScoutSessionHooks.SessionStart => SessionContext(binding.Kernel),
                 ScoutSessionHooks.UserPromptSubmit when payload.TryGetProperty("prompt", out var prompt) =>
-                    await ContextForPromptAsync(prompt.GetString(), binding.Repository, binding.Kernel, cancellationToken).ConfigureAwait(false),
+                    await PlanForPromptAsync(prompt.GetString(), binding.Repository, binding.Kernel, cancellationToken).ConfigureAwait(false),
+                ScoutSessionHooks.PostToolUse =>
+                    await ReviewForEditAsync(payload, binding.Repository, binding.Kernel, cancellationToken).ConfigureAwait(false),
                 _ => string.Empty
             };
             if (context.Length > 0)
@@ -52,6 +54,56 @@ internal static class SessionHookCommand
         }
 
         return ExitCodes.Success;
+    }
+
+    private const int MinimumPlanWords = 6;
+    private const int PlanBudgetTokens = 1500;
+
+    /// <summary>The plan of a task, pushed with the prompt so the agent starts with the files, precedent, reuse, rules and contracts instead of searching for them.</summary>
+    private static async Task<string> PlanForPromptAsync(string? prompt, string repository, string kernel, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(prompt) || prompt.TrimStart().StartsWith('/')
+            || prompt.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length < MinimumPlanWords)
+        {
+            return string.Empty;
+        }
+
+        var task = prompt.Trim();
+        task = task[..Math.Min(task.Length, MaxPromptChars)];
+        using var search = Scout.Cli.Workspace.WorkspaceSearch.Open(kernel) ?? await BuildAndOpenAsync(repository, kernel, cancellationToken).ConfigureAwait(false);
+        var plan = Scout.Cli.Workspace.PackBuilder.Build(repository, kernel, search, task, PlanBudgetTokens);
+        await Scout.Cli.Workspace.Ledger.RecordAsync(kernel, "plan", plan.Length, cancellationToken).ConfigureAwait(false);
+        return plan;
+    }
+
+    private static async Task<Scout.Cli.Workspace.WorkspaceSearch> BuildAndOpenAsync(string repository, string kernel, CancellationToken cancellationToken)
+    {
+        await Scout.Cli.Workspace.WorkspaceIndexBuilder.BuildAsync(repository, kernel, cancellationToken).ConfigureAwait(false);
+        return Scout.Cli.Workspace.WorkspaceSearch.Open(kernel) ?? throw new InvalidOperationException("The workspace index could not be built.");
+    }
+
+    /// <summary>What matters about the file the agent just edited; nothing at all when the edit raises no concern.</summary>
+    private static async Task<string> ReviewForEditAsync(JsonElement payload, string repository, string kernel, CancellationToken cancellationToken)
+    {
+        if (!payload.TryGetProperty("tool_input", out var input) || !input.TryGetProperty("file_path", out var file) || file.GetString() is not { Length: > 0 } path)
+        {
+            return string.Empty;
+        }
+
+        var relative = Path.GetRelativePath(repository, Path.GetFullPath(path, repository)).Replace('\\', '/');
+        if (relative.StartsWith("..", StringComparison.Ordinal))
+        {
+            return string.Empty;
+        }
+
+        var findings = await Scout.Cli.Workspace.ReviewEngine.ReviewFileAsync(repository, kernel, relative, cancellationToken).ConfigureAwait(false);
+        if (findings.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        await Scout.Cli.Workspace.Ledger.RecordAsync(kernel, "review:" + string.Join(',', findings.Select(finding => finding.Kind).Distinct()), findings.Sum(finding => finding.Message.Length), cancellationToken).ConfigureAwait(false);
+        return "Scout review of your last edit:\n" + string.Join('\n', findings.Select(finding => "- " + finding.Message));
     }
 
     private static string SessionContext(string kernel)
