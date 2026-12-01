@@ -440,6 +440,64 @@ home directory's `.claude`.
 
 ---
 
+### The task plan: what the agent is handed before it searches
+
+A search tool makes the agent ask. The task plan makes Scout answer first. On every task-sized prompt the session hook runs `scout pack` and
+adds its result to the turn, so the agent starts knowing:
+
+| Section | What it holds | Where it comes from |
+|---|---|---|
+| Edit here | the files the task most likely touches, ranked | ranked full text of every file + rare-word coverage + meaning (embeddings) + the files that similar past commits changed + co-change |
+| Layout to mirror | the files a feature of this project has, one per layer, as placeholders (`<Name>`) | file names shared across several folders |
+| How this project did similar work | the last commits that resembled the task: what they **created** and what they changed | the repository's git history |
+| Reuse, do not rewrite | existing exported declarations, components and wording that match the task, with line and signature | an outline of every file (declarations, headings, copy keys) |
+| Rules | the playbook (a skill) that matches the task, the conventions where it will edit, the project's standing rules | `skills/*/SKILL.md`, the kernel's conventions, `AGENTS.md`/`CLAUDE.md`/standards documents |
+| Protect | public declarations in those files that other code depends on | the kernel's contracts |
+| Verify | the type-check, test and lint scripts of the package that holds the files | the nearest `package.json` |
+| Digest | the key files as declarations with line numbers, so they need not be opened | `FileOutline` |
+
+```
+scout index <repository> --kernel <kernel> [--embeddings auto|none|ollama[:<model>]]   # words, history, outlines, and (auto) vectors
+scout pack "<task>" --kernel <kernel> --repository <repository> [--budget <tokens>]    # the plan above
+scout locate "<task>" --kernel <kernel> [--json]                                      # just the ranked files and similar past work
+scout digest <file> --repository <repository>                                          # a file as its declarations
+scout review <file> --kernel <kernel> --repository <repository>                        # what matters about an edit just made
+scout stats --kernel <kernel>                                                          # what the hooks did, in tokens
+```
+
+`scout install claude --project` wires three hooks: `SessionStart` (what Scout offers), `UserPromptSubmit` (the plan) and `PostToolUse` on
+`Edit|Write|MultiEdit` (the review). The review is silent unless something matters: a declaration whose signature changed while other code
+depends on it, a new declaration that looks like one that already exists, an import that resolves to no file. A finding is shown once until the
+index is rebuilt.
+
+**Embeddings are on by default, never required.** `scout index` picks the best embedding model the local Ollama has (`bge-m3`, which reads Spanish
+and English alike, then `nomic-embed-text`) and embeds files, commits and exported declarations; vectors of text already embedded are reused,
+so only changed text costs time. Without Ollama the index answers by words and history. When a hook finds no index it builds the lexical one
+at once and starts the embedding in a separate process, so a prompt never waits for it.
+
+**Measured, not claimed.** `tooling/bench/history-recall.mjs` takes a repository's own commits as tasks (the subject is the task, the files it
+changed are the answer, the commit itself is excluded from what Scout may learn from) and compares a word-grep baseline with Scout:
+
+```
+node tooling/bench/history-recall.mjs --repo <repository> --kernel <kernel> --scout "dotnet <path>/scout.dll" --arms grep,locate --n 100
+```
+
+Measured on a real repository (981 files, 191 commits; each task excludes its own commit from what Scout learns from; answers follow renames):
+
+| Task set | Arm | recall@5 | recall@10 | hit@5 | MRR | tokens an answer costs |
+|---|---|---|---|---|---|---|
+| 94 history tasks (English), all changed files | word grep | 0.49 | 0.63 | 0.89 | 0.73 | ~3000 (top 5 files read) |
+| | `scout locate` | **0.58** | **0.71** | **0.94** | **0.80** | ~1440 |
+| 80 of them, source files only | word grep | 0.51 | 0.64 | 0.86 | 0.72 | ~3000 |
+| | `scout locate` | **0.60** | **0.67** | **0.91** | **0.75** | ~1450 |
+| 15 tasks asked in Spanish about English code | word grep | 0.07 | 0.10 | 0.33 | 0.21 | ~3000 |
+| | `scout locate` | **0.15** | **0.17** | **0.47** | **0.29** | ~1420 |
+
+The grep arm is generous (it ranks files by how many of the task's words they contain) and its token cost is an estimate (five files at ~600
+tokens); `scout locate` and `scout pack` figures are counted from their output. The pack adds, on top of the files, what no search returns:
+precedent, layout, reuse, rules, contracts and a digest. Whether that makes the agent's code better is not claimed here; it is measured by
+running the same task with and without Scout (see `tooling/bench/README.md`).
+
 ## How retrieval works
 
 ```mermaid

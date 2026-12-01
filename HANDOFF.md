@@ -276,3 +276,27 @@ H. **Phase 10.** README (move built items out of "Not built", honest limits, ben
 - Commit to `main` in the user's other projects (they commit only to `develop`); in this repository
   the branch is `master`.
 - Publish anything containing real-project paths, names, or golden sets.
+
+## 9. Workspace plan, edit review and embeddings (2026-12-01, branch `feat/scout-pro`)
+
+Why: the kernel made the agent ask; on a real project a word grep found the right files more often than `scout brief` (recall@5 0.59 vs 0.18). This
+branch adds a second index and a push model.
+
+- **Workspace index** (`src/Scout.Cli/Workspace/`, file `retrieval/workspace.db` in the kernel, built by `scout index`, never touching `index.db`): FTS5 over every
+  file's words (identifier-aware), the repository's commits with their files and which were added, an outline of declarations, headings and copy keys
+  (`FileOutline`) and, with a model, vectors for files, commits and exported declarations (`WorkspaceVectors`). Ranking (`WorkspaceSearch`): full text +
+  rare-word coverage + files of similar past commits + co-change + the project's habit files + meaning, fused by reciprocal rank; the weights are
+  constants tuned with the benchmark.
+- **Commands**: `index`, `locate`, `pack`, `digest`, `review`, `stats` (README, "The task plan").
+- **Hooks** (`ScoutSessionHooks`, `SessionHookCommand`): `UserPromptSubmit` pushes the compact pointers and, for a prompt of six words or more, the plan;
+  `PostToolUse` on `Edit|Write|MultiEdit` runs the review (silent when clean, each finding once per index). A missing index is built lexically at
+  once and the embedding starts in a separate process (`BackgroundIndex`, one at a time per kernel).
+- **Embeddings are on by default and never required**: `--embeddings auto` takes bge-m3 (Spanish and English), else nomic-embed-text, else none. Cost
+  measured on CPU: about 0.47 s per card batched with bge-m3, about 2 900 cards for a 1 000-file repository, roughly 45 minutes the first time; later
+  builds reuse the cache by text hash (3 minutes for 191 changed cards). The probe and the client use 127.0.0.1 (localhost took over 2 s on Windows).
+- **Benchmark** (`tooling/bench/history-recall.mjs`, `spanish-tasks.json`): history tasks, leave-one-out, renames followed, optional Spanish task list and
+  source-only view. What it taught: meaning alone ranks files poorly (recall@5 0.12) but finds the implementation files and the right past work; and a
+  benchmark that drops moved files rewards files that never move (handoff, contract), so renames must be followed.
+- **Not done / next**: the A/B with an agent doing the same task with and without the plan (the retrieval numbers are not a claim about code quality);
+  a review check for violations of the project's own rules (`scout check` exists and could run per edit); embedding only the files a commit changed
+  (today a rebuild reuses the cache but recomputes the index); a Spanish glossary for the lexical side.
