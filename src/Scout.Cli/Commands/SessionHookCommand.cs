@@ -35,7 +35,7 @@ internal static class SessionHookCommand
             {
                 ScoutSessionHooks.SessionStart => SessionContext(binding.Kernel),
                 ScoutSessionHooks.UserPromptSubmit when payload.TryGetProperty("prompt", out var prompt) =>
-                    await PlanForPromptAsync(prompt.GetString(), binding.Repository, binding.Kernel, cancellationToken).ConfigureAwait(false),
+                    await ContextAndPlanAsync(prompt.GetString(), binding.Repository, binding.Kernel, cancellationToken).ConfigureAwait(false),
                 ScoutSessionHooks.PostToolUse =>
                     await ReviewForEditAsync(payload, binding.Repository, binding.Kernel, cancellationToken).ConfigureAwait(false),
                 _ => string.Empty
@@ -57,12 +57,31 @@ internal static class SessionHookCommand
     }
 
     private const int MinimumPlanWords = 6;
+    private const string KernelManifest = "manifest.json";
+
+    /// <summary>The compact pointers of every prompt, and for a task-sized prompt the full plan after them.</summary>
+    private static async Task<string> ContextAndPlanAsync(string? prompt, string repository, string kernel, CancellationToken cancellationToken)
+    {
+        var pointers = await ContextForPromptAsync(prompt, repository, kernel, cancellationToken).ConfigureAwait(false);
+        var plan = string.Empty;
+        try
+        {
+            plan = await PlanForPromptAsync(prompt, repository, kernel, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or IOException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            // A plan that cannot be built must not take the compact pointers down with it.
+        }
+
+        return plan.Length == 0 ? pointers : pointers.Length == 0 ? plan : pointers + "\n\n" + plan;
+    }
+
     private const int PlanBudgetTokens = 1500;
 
     /// <summary>The plan of a task, pushed with the prompt so the agent starts with the files, precedent, reuse, rules and contracts instead of searching for them.</summary>
     private static async Task<string> PlanForPromptAsync(string? prompt, string repository, string kernel, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(prompt) || prompt.TrimStart().StartsWith('/')
+        if (string.IsNullOrWhiteSpace(prompt) || prompt.TrimStart().StartsWith('/') || !File.Exists(Path.Combine(kernel, KernelManifest))
             || prompt.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length < MinimumPlanWords)
         {
             return string.Empty;
@@ -71,14 +90,16 @@ internal static class SessionHookCommand
         var task = prompt.Trim();
         task = task[..Math.Min(task.Length, MaxPromptChars)];
         using var search = Scout.Cli.Workspace.WorkspaceSearch.Open(kernel) ?? await BuildAndOpenAsync(repository, kernel, cancellationToken).ConfigureAwait(false);
-        var plan = Scout.Cli.Workspace.PackBuilder.Build(repository, kernel, search, task, PlanBudgetTokens);
+        var query = await Scout.Cli.Workspace.WorkspaceVectors.EmbedQueryAsync(kernel, task, cancellationToken).ConfigureAwait(false);
+        var plan = Scout.Cli.Workspace.PackBuilder.Build(repository, kernel, search, task, PlanBudgetTokens, null, query);
         await Scout.Cli.Workspace.Ledger.RecordAsync(kernel, "plan", plan.Length, cancellationToken).ConfigureAwait(false);
         return plan;
     }
 
     private static async Task<Scout.Cli.Workspace.WorkspaceSearch> BuildAndOpenAsync(string repository, string kernel, CancellationToken cancellationToken)
     {
-        await Scout.Cli.Workspace.WorkspaceIndexBuilder.BuildAsync(repository, kernel, cancellationToken).ConfigureAwait(false);
+        await Scout.Cli.Workspace.WorkspaceIndexBuilder.BuildAsync(repository, kernel, cancellationToken: cancellationToken).ConfigureAwait(false);
+        Scout.Cli.Workspace.BackgroundIndex.StartEmbeddings(repository, kernel);
         return Scout.Cli.Workspace.WorkspaceSearch.Open(kernel) ?? throw new InvalidOperationException("The workspace index could not be built.");
     }
 

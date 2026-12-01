@@ -1,0 +1,20 @@
+{
+  "note": "The same kind of tasks as the history benchmark, asked the way a Spanish speaker would ask them of a codebase in English. Hashes are of the project's own commits (answer = the files that commit changed).",
+  "tasks": [
+    { "hash": "4d0594d0", "subject": "muestra el motivo que da la pasarela de pagos cuando rechaza una solicitud" },
+    { "hash": "c3c940f4", "subject": "guarda los inicios de sesión fallidos de un cliente de la API de la empresa y muéstralos en Equipo" },
+    { "hash": "00196c19", "subject": "plan de cuentas editable por empresa" },
+    { "hash": "ac5d8fc5", "subject": "permite iniciar sesión con cualquier proveedor OpenID Connect y que la empresa registre quién entra y qué puede hacer" },
+    { "hash": "0ab25eca", "subject": "archivar y restaurar clientes y productos" },
+    { "hash": "fafb69ae", "subject": "enviar las alertas operativas una sola vez al correo de alertas del contribuyente" },
+    { "hash": "5d0cb005", "subject": "agrega las pantallas web de ventas: clientes, productos y pedidos" },
+    { "hash": "a8d5d16c", "subject": "revertir la anulación de notas de crédito y débito y avisar al comprador" },
+    { "hash": "083325d7", "subject": "agrega el portal del comprador con enlaces firmados para ver, imprimir, descargar y pagar la factura" },
+    { "hash": "aadea564", "subject": "agrega la consola del operador a la web" },
+    { "hash": "d3203882", "subject": "lista los catálogos del SIN sincronizados y úsalos como selectores en la web" },
+    { "hash": "e0541c16", "subject": "entregar las facturas emitidas al comprador con una representación gráfica imprimible" },
+    { "hash": "42f22660", "subject": "sincronizar el reloj del SIN a diario y aplicar las reglas de líneas de productos y servicios" },
+    { "hash": "ad8e92e6", "subject": "aprovisionar, rotar y conciliar el webhook de la pasarela de pagos desde facturación" },
+    { "hash": "2d8fe5d7", "subject": "bloquear la anulación en periodos tributarios ya declarados" }
+  ]
+}

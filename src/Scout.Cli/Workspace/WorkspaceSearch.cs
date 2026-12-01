@@ -25,9 +25,10 @@ internal sealed record Location(IReadOnlyList<LocatedFile> Files, IReadOnlyList<
 /// Answers "which files does this task touch" from the workspace index: ranked full text over every file, and a vote of the files that
 /// resembling past commits changed, fused by reciprocal rank so neither signal has to be calibrated against the other.
 /// </summary>
-internal sealed class WorkspaceSearch : IDisposable
+internal sealed partial class WorkspaceSearch : IDisposable
 {
     private const int FusionConstant = 60;
+    private const string Never = "zzzneverwordzzz";
     // Tuned on the project's own history (tooling/bench/history-recall.mjs): full-text and word coverage carry the ranking; similar past work,
     // co-change and the project's habits complete it without displacing a direct match.
     private const double ContentWeight = 2.0;
@@ -46,6 +47,7 @@ internal sealed class WorkspaceSearch : IDisposable
     private const int BulkCommitFiles = 60;
     private const int PerFileReuseLimit = 2;
     private const int ScaffoldMinimumFiles = 3;
+    private const int ScaffoldDenseOverfetch = 6;
     private const int SliceMinimumTokenLength = 4;
     private const double NearDuplicateSimilarity = 0.6;
     private const int NearDuplicateSharedParts = 3;
@@ -71,24 +73,29 @@ internal sealed class WorkspaceSearch : IDisposable
         return new WorkspaceSearch(connection);
     }
 
-    internal Location Locate(string task, int limit, string? excludeHash = null)
+    internal Location Locate(string task, int limit, string? excludeHash = null, float[]? query = null)
     {
         var words = QueryWords.From(task);
-        if (words.Count == 0)
+        if (words.Count == 0 && query is null)
         {
             return new Location([], []);
         }
 
-        var expression = QueryWords.MatchAny(words);
+        var expression = QueryWords.MatchAny(words.Count == 0 ? [Never] : words);
         var content = Ranked(
             $"SELECT path FROM files WHERE files MATCH $q ORDER BY bm25(files, 0.0, {Fmt(NameFieldWeight)}, {Fmt(BodyFieldWeight)}) LIMIT {ContentCandidates}",
             expression);
         var coverage = Coverage(words);
-        var (tasks, votes) = History(expression, excludeHash);
+        var (tasks, votes) = History(expression, excludeHash, query);
 
         var fused = new Dictionary<string, (double Score, List<string> Why)>(StringComparer.Ordinal);
         Fuse(fused, content, ContentWeight, rank => $"text match, rank {rank}");
         Fuse(fused, coverage, CoverageWeight, rank => $"covers many of the task's words, rank {rank}");
+        if (query is not null)
+        {
+            Fuse(fused, Dense(query, WorkspaceVectors.FileKind, ContentCandidates).Select(card => card.Key).ToList(), DenseFileWeight, rank => $"means what the task says, rank {rank}");
+        }
+
         Fuse(fused, votes, HistoryWeight, rank => $"changed by similar past work, rank {rank}");
         var anchors = fused.OrderByDescending(entry => entry.Value.Score).Take(CoChangeAnchors).Select(entry => entry.Key).ToArray();
         Fuse(fused, CoChange(anchors, excludeHash), CoChangeWeight, rank => $"usually changes together with the files above, rank {rank}");
@@ -194,31 +201,50 @@ internal sealed class WorkspaceSearch : IDisposable
     }
 
     /// <summary>Exported declarations and wording that match the task's words, at most a few per file so one file cannot fill the list.</summary>
-    internal IReadOnlyList<Reusable> Reuse(string task, int limit)
+    internal IReadOnlyList<Reusable> Reuse(string task, int limit, float[]? query = null)
     {
         var words = QueryWords.From(task);
-        if (words.Count == 0)
+        var candidates = new Dictionary<string, (Reusable Item, double Score)>(StringComparer.Ordinal);
+        if (words.Count > 0)
         {
-            return [];
+            using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                SELECT name, kind, path, line, signature FROM symbols
+                WHERE symbols MATCH $q AND exported = 1 AND kind NOT LIKE 'heading%' AND kind <> 'key' AND length(name) > 3
+                ORDER BY bm25(symbols) LIMIT {limit * PerFileReuseLimit * 4}
+                """;
+            command.Parameters.AddWithValue("$q", QueryWords.MatchAny(words));
+            using var reader = command.ExecuteReader();
+            for (var rank = 1; reader.Read(); rank++)
+            {
+                var item = new Reusable(reader.GetString(0), reader.GetString(1), reader.GetString(2), (int)reader.GetInt64(3), reader.GetString(4));
+                candidates[item.Path + "|" + item.Name] = (item, 1.0 / (FusionConstant + rank));
+            }
         }
 
-        using var command = connection.CreateCommand();
-        command.CommandText = $"""
-            SELECT name, kind, path, line, signature FROM symbols
-            WHERE symbols MATCH $q AND exported = 1 AND kind NOT LIKE 'heading%' AND kind <> 'key' AND length(name) > 3
-            ORDER BY bm25(symbols) LIMIT {limit * PerFileReuseLimit * 4}
-            """;
-        command.Parameters.AddWithValue("$q", QueryWords.MatchAny(words));
-        using var reader = command.ExecuteReader();
+        if (query is not null)
+        {
+            var rank = 1;
+            foreach (var (key, _) in Dense(query, WorkspaceVectors.SymbolKind, limit * PerFileReuseLimit * 4))
+            {
+                if (SymbolByKey(key) is { Name.Length: > 3 } item)
+                {
+                    var score = DenseReuseWeight / (FusionConstant + rank);
+                    candidates[key] = candidates.TryGetValue(key, out var existing) ? (existing.Item, existing.Score + score) : (item, score);
+                }
+
+                rank++;
+            }
+        }
+
         var found = new List<Reusable>();
         var perFile = new Dictionary<string, int>(StringComparer.Ordinal);
-        while (reader.Read() && found.Count < limit)
+        foreach (var (item, _) in candidates.Values.OrderByDescending(entry => entry.Score).ThenBy(entry => entry.Item.Path, StringComparer.Ordinal).ThenBy(entry => entry.Item.Line))
         {
-            var path = reader.GetString(2);
-            perFile[path] = perFile.GetValueOrDefault(path) + 1;
-            if (perFile[path] <= PerFileReuseLimit)
+            perFile[item.Path] = perFile.GetValueOrDefault(item.Path) + 1;
+            if (perFile[item.Path] <= PerFileReuseLimit && found.Count < limit)
             {
-                found.Add(new Reusable(reader.GetString(0), reader.GetString(1), path, (int)reader.GetInt64(3), reader.GetString(4)));
+                found.Add(item);
             }
         }
 
@@ -226,10 +252,10 @@ internal sealed class WorkspaceSearch : IDisposable
     }
 
     /// <summary>Past commits that resemble the task and created several files: the project's own precedent for how such a thing is laid out.</summary>
-    internal IReadOnlyList<Scaffold> Scaffolds(string task, int limit, string? excludeHash = null)
+    internal IReadOnlyList<Scaffold> Scaffolds(string task, int limit, string? excludeHash = null, float[]? query = null)
     {
         var words = QueryWords.From(task);
-        if (words.Count == 0)
+        if (words.Count == 0 && query is null)
         {
             return [];
         }
@@ -243,7 +269,7 @@ internal sealed class WorkspaceSearch : IDisposable
                 AND hash IN (SELECT hash FROM commit_files WHERE added = 1 GROUP BY hash HAVING COUNT(*) BETWEEN {ScaffoldMinimumFiles} AND {BulkCommitFiles})
                 ORDER BY bm25(commits, {Fmt(SubjectFieldWeight)}, 1.0, 0.0, 0.0) LIMIT {limit}
                 """;
-            command.Parameters.AddWithValue("$q", QueryWords.MatchAny(words));
+            command.Parameters.AddWithValue("$q", QueryWords.MatchAny(words.Count == 0 ? [Never] : words));
             command.Parameters.AddWithValue("$x", excludeHash ?? string.Empty);
             using var reader = command.ExecuteReader();
             while (reader.Read())
@@ -252,7 +278,18 @@ internal sealed class WorkspaceSearch : IDisposable
             }
         }
 
-        return candidates.Select(candidate =>
+        if (query is not null)
+        {
+            foreach (var (hash, _) in Dense(query, WorkspaceVectors.CommitKind, limit * ScaffoldDenseOverfetch).Where(card => card.Key != excludeHash && IsScaffold(card.Key)))
+            {
+                if (candidates.All(candidate => candidate.Hash != hash))
+                {
+                    candidates.Add((hash, SubjectOf(hash)));
+                }
+            }
+        }
+
+        return candidates.Take(limit).Select(candidate =>
         {
             var created = ChangedFiles(candidate.Hash, added: true);
             var changed = ChangedFiles(candidate.Hash, added: false);
@@ -354,6 +391,14 @@ internal sealed class WorkspaceSearch : IDisposable
         return files;
     }
 
+    private bool IsScaffold(string hash)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM commit_files WHERE hash = $h AND added = 1";
+        command.Parameters.AddWithValue("$h", hash);
+        return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture) is >= ScaffoldMinimumFiles and <= BulkCommitFiles;
+    }
+
     private List<string> ChangedFiles(string hash, bool added)
     {
         using var command = connection.CreateCommand();
@@ -398,9 +443,11 @@ internal sealed class WorkspaceSearch : IDisposable
         return paths;
     }
 
-    private (IReadOnlyList<SimilarTask> Tasks, IReadOnlyList<string> Votes) History(string expression, string? excludeHash)
+    private (IReadOnlyList<SimilarTask> Tasks, IReadOnlyList<string> Votes) History(string expression, string? excludeHash, float[]? query)
     {
-        var commits = new List<(string Hash, string Subject, double Similarity)>();
+        // Each resembling commit is scored 0..1 against the best of its own signal (words or meaning); the better of the two counts.
+        var scored = new Dictionary<string, (string Subject, double Similarity)>(StringComparer.Ordinal);
+        var lexical = new List<(string Hash, string Subject, double Similarity)>();
         using (var command = connection.CreateCommand())
         {
             command.CommandText = $"""
@@ -412,14 +459,32 @@ internal sealed class WorkspaceSearch : IDisposable
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
-                commits.Add((reader.GetString(0), reader.GetString(1), reader.GetDouble(2)));
+                lexical.Add((reader.GetString(0), reader.GetString(1), reader.GetDouble(2)));
+            }
+        }
+
+        var bestLexical = lexical.Count == 0 ? 1.0 : Math.Max(lexical[0].Similarity, double.Epsilon);
+        foreach (var (hash, subject, similarity) in lexical)
+        {
+            scored[hash] = (subject, similarity / bestLexical);
+        }
+
+        if (query is not null)
+        {
+            var dense = Dense(query, WorkspaceVectors.CommitKind, HistoryCandidates).Where(card => card.Key != excludeHash).ToList();
+            var bestDense = dense.Count == 0 ? 1.0 : Math.Max(dense[0].Similarity, double.Epsilon);
+            foreach (var (hash, similarity) in dense)
+            {
+                var normalized = DenseHistoryWeight * similarity / bestDense;
+                scored[hash] = scored.TryGetValue(hash, out var existing)
+                    ? (existing.Subject, Math.Max(existing.Similarity, normalized))
+                    : (SubjectOf(hash), normalized);
             }
         }
 
         var votes = new Dictionary<string, double>(StringComparer.Ordinal);
         var tasks = new List<SimilarTask>();
-        var best = commits.Count == 0 ? 1.0 : Math.Max(commits[0].Similarity, double.Epsilon);
-        foreach (var (hash, subject, similarity) in commits)
+        foreach (var (hash, (subject, similarity)) in scored.OrderByDescending(entry => entry.Value.Similarity).ThenBy(entry => entry.Key, StringComparer.Ordinal).Take(HistoryCandidates))
         {
             var files = FilesOf(hash);
             if (files.Count == 0 || files.Count > BulkCommitFiles)
@@ -430,7 +495,7 @@ internal sealed class WorkspaceSearch : IDisposable
             tasks.Add(new SimilarTask(hash, subject, files));
             foreach (var file in files)
             {
-                votes[file] = votes.GetValueOrDefault(file) + similarity / best / Math.Sqrt(files.Count);
+                votes[file] = votes.GetValueOrDefault(file) + similarity / Math.Sqrt(files.Count);
             }
         }
 

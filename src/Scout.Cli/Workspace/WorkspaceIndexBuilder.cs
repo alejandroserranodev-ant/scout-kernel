@@ -5,7 +5,7 @@ using Scout.Core.Retrieval;
 namespace Scout.Cli.Workspace;
 
 /// <summary>What one build of the workspace index holds.</summary>
-internal sealed record WorkspaceBuildSummary(int Files, int Commits, bool HasGit);
+internal sealed record WorkspaceBuildSummary(int Files, int Commits, bool HasGit, int Vectors, string? Model);
 
 /// <summary>
 /// Builds <c>retrieval/workspace.db</c> inside a kernel: the words of every file of the repository, ranked full text, and the repository's own
@@ -37,7 +37,8 @@ internal static class WorkspaceIndexBuilder
         ".woff2", ".ttf", ".otf", ".mp3", ".mp4", ".mov", ".db", ".sqlite", ".lock", ".map"
     };
 
-    internal static async Task<WorkspaceBuildSummary> BuildAsync(string repository, string kernel, CancellationToken cancellationToken = default)
+    internal static async Task<WorkspaceBuildSummary> BuildAsync(
+        string repository, string kernel, string embeddings = WorkspaceVectors.NoModel, Action<string>? progress = null, CancellationToken cancellationToken = default)
     {
         var databasePath = Path.Combine(kernel, WorkspaceIndexBuilder.RelativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
@@ -81,7 +82,10 @@ internal static class WorkspaceIndexBuilder
         var (commits, hasGit) = await IndexHistoryAsync(connection, repository, cancellationToken).ConfigureAwait(false);
         transaction.Commit();
         ReviewEngine.ForgetSeen(kernel);
-        return new WorkspaceBuildSummary(files, commits, hasGit);
+        connection.Close();
+        var model = await WorkspaceVectors.ChooseAsync(embeddings, cancellationToken).ConfigureAwait(false);
+        var vectors = await WorkspaceVectors.BuildAsync(repository, kernel, model, progress, cancellationToken).ConfigureAwait(false);
+        return new WorkspaceBuildSummary(files, commits, hasGit, vectors, vectors > 0 ? model?.ModelId : null);
     }
 
     private static void IndexOutline(SqliteConnection connection, string path, string text)
@@ -138,9 +142,21 @@ internal static class WorkspaceIndexBuilder
                 insert.ExecuteNonQuery();
             }
 
-            foreach (var file in (end < 0 ? string.Empty : chunk[(end + 1)..]).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            foreach (var change in (end < 0 ? string.Empty : chunk[(end + 1)..]).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                Insert(connection, "INSERT INTO commit_files(hash, path) VALUES ($a, $b)", header[0], file);
+                // "A<TAB>path", "M<TAB>path", "R087<TAB>old<TAB>new": the status letter first, the path last.
+                var parts = change.Split('\t');
+                if (parts.Length < 2)
+                {
+                    continue;
+                }
+
+                using var insertFile = connection.CreateCommand();
+                insertFile.CommandText = "INSERT INTO commit_files(hash, path, added) VALUES ($h, $p, $a)";
+                insertFile.Parameters.AddWithValue("$h", header[0]);
+                insertFile.Parameters.AddWithValue("$p", parts[^1]);
+                insertFile.Parameters.AddWithValue("$a", parts[0][0] == 'A' ? 1 : 0);
+                insertFile.ExecuteNonQuery();
             }
 
             commits++;

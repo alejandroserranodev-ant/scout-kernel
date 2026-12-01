@@ -23,13 +23,20 @@ internal static class WorkspaceCommand
         var parsed = Parse(arguments);
         if (parsed.Positional is not { } repository || parsed.Kernel is not { } kernel)
         {
-            await error.WriteLineAsync("usage: scout index <repository> --kernel <path>").ConfigureAwait(false);
+            await error.WriteLineAsync("usage: scout index <repository> --kernel <path> [--embeddings auto|none|ollama[:<model>]]").ConfigureAwait(false);
             return ExitCodes.Usage;
         }
 
-        var summary = await WorkspaceIndexBuilder.BuildAsync(Path.GetFullPath(repository), Path.GetFullPath(kernel), cancellationToken).ConfigureAwait(false);
+        var summary = await WorkspaceIndexBuilder.BuildAsync(
+            Path.GetFullPath(repository), Path.GetFullPath(kernel), parsed.Embeddings, message => error.WriteLine(message), cancellationToken).ConfigureAwait(false);
+        if (parsed.ReleaseLock)
+        {
+            BackgroundIndex.Release(Path.GetFullPath(kernel));
+        }
+
         await output.WriteLineAsync(
-            $"Workspace index: {summary.Files} files, {summary.Commits} commits{(summary.HasGit ? string.Empty : " (not a git repository: no history)")}.")
+            $"Workspace index: {summary.Files} files, {summary.Commits} commits{(summary.HasGit ? string.Empty : " (not a git repository: no history)")}; " +
+            (summary.Vectors > 0 ? $"{summary.Vectors} vectors by {summary.Model}." : "no vectors (lexical and history only)."))
             .ConfigureAwait(false);
         return ExitCodes.Success;
     }
@@ -51,7 +58,8 @@ internal static class WorkspaceCommand
             return ExitCodes.Failure;
         }
 
-        var location = search.Locate(task, parsed.Limit, parsed.ExcludeCommit);
+        var query = parsed.NoEmbeddings ? null : await WorkspaceVectors.EmbedQueryAsync(Path.GetFullPath(kernel), task, cancellationToken).ConfigureAwait(false);
+        var location = search.Locate(task, parsed.Limit, parsed.ExcludeCommit, query);
         if (parsed.Json)
         {
             await output.WriteLineAsync(JsonSerializer.Serialize(new
@@ -115,11 +123,14 @@ internal static class WorkspaceCommand
         return ExitCodes.Success;
     }
 
-    private sealed record Arguments(string? Positional, string? Kernel, int Limit, bool Json, string? ExcludeCommit, string? Repository);
+    private sealed record Arguments(string? Positional, string? Kernel, int Limit, bool Json, string? ExcludeCommit, string? Repository, string Embeddings, bool ReleaseLock, bool NoEmbeddings);
 
     private static Arguments Parse(IReadOnlyList<string> arguments)
     {
         string? positional = null, kernel = null, exclude = null, repository = null;
+        var embeddings = WorkspaceVectors.AutomaticModel;
+        var releaseLock = false;
+        var noEmbeddings = false;
         var limit = DefaultLimit;
         var json = false;
         for (var index = 0; index < arguments.Count; index++)
@@ -139,6 +150,15 @@ internal static class WorkspaceCommand
                     limit = parsed;
                     index++;
                     break;
+                case "--embeddings" when index + 1 < arguments.Count:
+                    embeddings = arguments[++index];
+                    break;
+                case "--no-embeddings":
+                    noEmbeddings = true;
+                    break;
+                case "--release-lock":
+                    releaseLock = true;
+                    break;
                 case "--json":
                     json = true;
                     break;
@@ -148,6 +168,6 @@ internal static class WorkspaceCommand
             }
         }
 
-        return new Arguments(positional, kernel, limit, json, exclude, repository);
+        return new Arguments(positional, kernel, limit, json, exclude, repository, embeddings, releaseLock, noEmbeddings);
     }
 }

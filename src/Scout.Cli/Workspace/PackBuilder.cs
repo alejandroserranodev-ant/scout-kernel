@@ -26,9 +26,9 @@ internal static class PackBuilder
     private const int SimilarTasks = 2;
     private const int ScaffoldPrecedents = 2;
 
-    internal static string Build(string repository, string kernel, WorkspaceSearch search, string task, int budgetTokens, string? excludeHash = null)
+    internal static string Build(string repository, string kernel, WorkspaceSearch search, string task, int budgetTokens, string? excludeHash = null, float[]? query = null)
     {
-        var location = search.Locate(task, EditFiles * 2, excludeHash);
+        var location = search.Locate(task, EditFiles * 2, excludeHash, query);
         var words = QueryWords.From(task);
         var known = search.KnownFiles();
         var code = location.Files.Where(file => !IsDocument(file.Path)).Take(EditFiles).ToArray();
@@ -42,8 +42,8 @@ internal static class PackBuilder
         };
         AddIfAny(sections, "Layout to mirror", Layout(search, known, editPaths));
         AddIfAny(sections, "Documents to read or update", string.Join('\n', documents.Select(file => $"- {file.Path}")));
-        AddIfAny(sections, "How this project did similar work", History(search, location, task, excludeHash));
-        AddIfAny(sections, "Reuse, do not rewrite", string.Join('\n', search.Reuse(task, ReuseItems)
+        AddIfAny(sections, "How this project did similar work", History(search, location, task, excludeHash, query));
+        AddIfAny(sections, "Reuse, do not rewrite", string.Join('\n', search.Reuse(task, ReuseItems, query)
             .Select(item => $"- {item.Name} ({item.Kind}) {item.Path}:{item.Line}  `{item.Signature}`")));
         AddIfAny(sections, "Rules", Rules(repository, kernel, known, words, editPaths));
         AddIfAny(sections, "Protect (others depend on these)", string.Join('\n', ProjectGuidance.Contracts(kernel, editPaths)
@@ -80,10 +80,10 @@ internal static class PackBuilder
 
     private static bool IsDocument(string path) => Path.GetExtension(path).ToLowerInvariant() is ".md" or ".mdx" or ".txt" or ".rst";
 
-    private static string History(WorkspaceSearch search, Location location, string task, string? excludeHash)
+    private static string History(WorkspaceSearch search, Location location, string task, string? excludeHash, float[]? query)
     {
         var lines = new List<string>();
-        foreach (var scaffold in search.Scaffolds(task, ScaffoldPrecedents, excludeHash))
+        foreach (var scaffold in search.Scaffolds(task, ScaffoldPrecedents, excludeHash, query))
         {
             lines.Add($"- Precedent \"{scaffold.Subject}\" ({scaffold.Hash[..8]}) created {Join(scaffold.Created, ScaffoldFileLimit)}" +
                 (scaffold.Changed.Count > 0 ? $" and changed {Join(scaffold.Changed, ScaffoldFileLimit)}" : string.Empty));

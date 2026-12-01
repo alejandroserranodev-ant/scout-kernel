@@ -22,7 +22,7 @@ public sealed class OllamaEmbeddingModel : IDenseEmbeddingModel
     public const string IdPrefix = "ollama:";
 
     private const int BatchSize = 32;
-    private const string DefaultEndpoint = "http://localhost:11434";
+    private const string DefaultEndpoint = "http://127.0.0.1:11434";
 
     private readonly HttpClient client;
     private readonly string model;

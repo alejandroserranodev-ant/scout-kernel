@@ -45,13 +45,15 @@ internal static class PackCommand
         var search = WorkspaceSearch.Open(kernel);
         if (search is null)
         {
-            await WorkspaceIndexBuilder.BuildAsync(repository, kernel, cancellationToken).ConfigureAwait(false);
+            await WorkspaceIndexBuilder.BuildAsync(repository, kernel, cancellationToken: cancellationToken).ConfigureAwait(false);
+            BackgroundIndex.StartEmbeddings(repository, kernel);
             search = WorkspaceSearch.Open(kernel)!;
         }
 
         using (search)
         {
-            await output.WriteLineAsync(PackBuilder.Build(repository, kernel, search, task, budget, exclude)).ConfigureAwait(false);
+            var query = await WorkspaceVectors.EmbedQueryAsync(kernel, task, cancellationToken).ConfigureAwait(false);
+            await output.WriteLineAsync(PackBuilder.Build(repository, kernel, search, task, budget, exclude, query)).ConfigureAwait(false);
         }
 
         return ExitCodes.Success;
