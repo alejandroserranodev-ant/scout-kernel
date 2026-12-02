@@ -163,6 +163,11 @@ internal static class CompileCommand
                 .ConfigureAwait(false);
         }
 
+        if (!withoutIndex)
+        {
+            await Scout.Cli.Workspace.WorkspaceRefresh.RunAsync(result.Repository.RootPath, result.Kernel.OutputPath, output, cancellationToken).ConfigureAwait(false);
+        }
+
         return ExitCodes.Success;
     }
 

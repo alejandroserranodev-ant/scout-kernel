@@ -10,6 +10,7 @@ internal static class BackgroundIndex
 {
     private const string LockFile = "retrieval/embedding.lock";
     private const int StaleLockHours = 3;
+    private const string EntryAssemblyName = "scout";
 
     internal static void StartEmbeddings(string repository, string kernel)
     {
@@ -21,8 +22,9 @@ internal static class BackgroundIndex
                 return;
             }
 
+            // Only the scout program starts it: a test host or another program that merely uses this library must not spawn itself.
             var program = Environment.ProcessPath;
-            if (program is null)
+            if (program is null || System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name != EntryAssemblyName)
             {
                 return;
             }

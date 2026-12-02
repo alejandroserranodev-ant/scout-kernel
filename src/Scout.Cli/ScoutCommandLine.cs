@@ -18,6 +18,12 @@ internal static class ScoutCommandLine
           scout brief "<task>" --kernel <path> [--repository <path>] [--limit <n>] [--max-tokens <n>] [--json] [--format compact]
           scout read "<symbol>"|"<file>:<start>-<end>" --kernel <path> [--repository <path>] [--max-lines <n>] [--json] [--format compact]
           scout neighbors "<symbol>" --kernel <path> [--depth <n>] [--path "<target>"] [--explain "<target>"] [--json] [--format compact]
+          scout index <repository> --kernel <path> [--embeddings auto|none|ollama[:<model>]]
+          scout locate "<task>" --kernel <path> [--limit <n>] [--json] [--no-embeddings]
+          scout pack "<task>" --kernel <path> --repository <path> [--budget <tokens>]
+          scout digest <file> [--repository <path>]
+          scout review <file> --kernel <path> --repository <path>
+          scout stats --kernel <path>
           scout mcp
           scout impact "<symbol>" --kernel <path> [--depth <n>] [--limit <n>] [--json] [--format compact]
           scout check [--repository <path>] [--staged] [--limit <n>] [--json]

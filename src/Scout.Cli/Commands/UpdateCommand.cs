@@ -169,6 +169,11 @@ internal static class UpdateCommand
                 .ConfigureAwait(false);
         }
 
+        if (!withoutIndex)
+        {
+            await Scout.Cli.Workspace.WorkspaceRefresh.RunAsync(result.Repository.RootPath, result.Kernel.OutputPath, output, cancellationToken).ConfigureAwait(false);
+        }
+
         await ResyncClaudeInstallAsync(result.Repository.RootPath, result.Kernel.OutputPath, output).ConfigureAwait(false);
         return ExitCodes.Success;
     }
