@@ -58,6 +58,7 @@ internal static class SessionHookCommand
 
     private const int MinimumPlanWords = 6;
     private const string KernelManifest = "manifest.json";
+    private const string NoMatchesPointer = "Scout: no matches";
 
     /// <summary>The compact pointers of every prompt, and for a task-sized prompt the full plan after them.</summary>
     private static async Task<string> ContextAndPlanAsync(string? prompt, string repository, string kernel, CancellationToken cancellationToken)
@@ -71,6 +72,12 @@ internal static class SessionHookCommand
         catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or IOException or InvalidOperationException or System.Text.Json.JsonException)
         {
             // A plan that cannot be built must not take the compact pointers down with it.
+        }
+
+        // "No matches" from the compact search would contradict a plan that found its answer through history and meaning.
+        if (plan.Length > 0 && pointers.StartsWith(NoMatchesPointer, StringComparison.Ordinal))
+        {
+            return plan;
         }
 
         return plan.Length == 0 ? pointers : pointers.Length == 0 ? plan : pointers + "\n\n" + plan;
