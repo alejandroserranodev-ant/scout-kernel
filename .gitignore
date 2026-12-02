@@ -17,3 +17,6 @@ tooling/bench/local/*
 # Personal data that should never have been under this root to begin with.
 Alejandro_Serrano_CV.pdf
 Alejandro_Serrano_CV.tex
+
+# Packed tools (dotnet pack output), never committed
+artifacts/
