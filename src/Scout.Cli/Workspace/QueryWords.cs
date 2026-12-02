@@ -22,6 +22,17 @@ internal static class QueryWords
         "todos", "todas", "nuevo", "nueva", "ahora", "favor", "necesito", "necesita", "hay", "ser", "tiene", "tengo"
     };
 
+    private static readonly HashSet<string> SpanishFiller = new(StringComparer.Ordinal)
+    {
+        "que", "quiero", "como", "para", "por", "con", "una", "uno", "unos", "unas", "los", "las", "del", "debe", "deben", "puede", "pueden",
+        "sea", "sean", "crees", "crea", "crear", "haz", "hacer", "hace", "usa", "usar", "esto", "esta", "este", "ese", "esa", "eso", "mas",
+        "muy", "pero", "sin", "sobre", "desde", "hasta", "cuando", "donde", "tambien", "todo", "toda", "todos", "todas", "nuevo", "nueva"
+    };
+
+    /// <summary>The Spanish filler words the task contains: a sign it is written in a different language than a repository of English code.</summary>
+    internal static IReadOnlyList<string> SpanishFillerIn(string? task) =>
+        IdentifierTokenizer.Tokenize(task).Where(SpanishFiller.Contains).Distinct(StringComparer.Ordinal).ToArray();
+
     internal static IReadOnlyList<string> From(string? task) =>
         IdentifierTokenizer.Tokenize(task)
             .Where(term => term.Length >= MinimumLength && !Common.Contains(term) && !term.All(char.IsAsciiDigit))

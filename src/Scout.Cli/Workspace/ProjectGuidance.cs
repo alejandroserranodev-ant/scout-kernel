@@ -125,15 +125,28 @@ internal static class ProjectGuidance
             var overlap = taskWords.Count(word => searchable.Contains(word, StringComparison.Ordinal));
             if (overlap > bestOverlap)
             {
-                var steps = text.Split('\n').Select(line => Bullet.Match(line)).Where(match => match.Success)
-                    .Select(match => match.Groups["text"].Value.Trim().TrimEnd('\r')).Take(MaxPlaybookSteps)
-                    .Select(step => step.Length > MaxBulletChars ? step[..MaxBulletChars] + "…" : step).ToArray();
-                best = new Playbook(name, file, description.Length > MaxBulletChars ? description[..MaxBulletChars] + "…" : description, steps);
+                best = ReadPlaybook(text, file);
                 bestOverlap = overlap;
             }
         }
 
         return bestOverlap >= MinimumPlaybookOverlap ? best : null;
+    }
+
+    /// <summary>The playbook a given skill file defines, read as a procedure: its name, what it is for and its numbered or bulleted steps.</summary>
+    internal static Playbook? PlaybookAt(string repository, string file)
+    {
+        var text = SkillFile.IsMatch(file) ? ReadOrNull(Path.Combine(repository, file)) : null;
+        return text is null ? null : ReadPlaybook(text, file);
+    }
+
+    private static Playbook ReadPlaybook(string text, string file)
+    {
+        var description = Frontmatter(text, "description") ?? string.Empty;
+        var steps = text.Split('\n').Select(line => Bullet.Match(line)).Where(match => match.Success)
+            .Select(match => match.Groups["text"].Value.Trim().TrimEnd('\r')).Take(MaxPlaybookSteps)
+            .Select(step => step.Length > MaxBulletChars ? step[..MaxBulletChars] + "…" : step).ToArray();
+        return new Playbook(Frontmatter(text, "name") ?? file, file, description.Length > MaxBulletChars ? description[..MaxBulletChars] + "…" : description, steps);
     }
 
     private static string? Frontmatter(string text, string key)

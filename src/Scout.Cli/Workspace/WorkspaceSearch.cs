@@ -28,6 +28,11 @@ internal sealed record Location(IReadOnlyList<LocatedFile> Files, IReadOnlyList<
 internal sealed partial class WorkspaceSearch : IDisposable
 {
     private const int FusionConstant = 60;
+    private const double ForeignTaskShare = 0.6;
+    private const int MismatchMinimumFiller = 2;
+    private const double MismatchRepositoryShare = 0.08;
+    private const double ForeignWordsDamping = 2.0;
+    private const double ForeignMeaningBoost = 4.0;
     private const string Never = "zzzneverwordzzz";
     // Tuned on the project's own history (tooling/bench/history-recall.mjs): full-text and word coverage carry the ranking; similar past work,
     // co-change and the project's habits complete it without displacing a direct match.
@@ -46,6 +51,7 @@ internal sealed partial class WorkspaceSearch : IDisposable
     private const int HistoryCandidates = 10;
     private const int BulkCommitFiles = 60;
     private const int PerFileReuseLimit = 2;
+    private const int MinimumWordingMatches = 2;
     private const int ScaffoldMinimumFiles = 3;
     private const int ScaffoldDenseOverfetch = 6;
     private const int SliceMinimumTokenLength = 4;
@@ -89,11 +95,13 @@ internal sealed partial class WorkspaceSearch : IDisposable
         var (tasks, votes) = History(expression, excludeHash, query);
 
         var fused = new Dictionary<string, (double Score, List<string> Why)>(StringComparer.Ordinal);
-        Fuse(fused, content, ContentWeight, rank => $"text match, rank {rank}");
-        Fuse(fused, coverage, CoverageWeight, rank => $"covers many of the task's words, rank {rank}");
+        // When the repository hardly knows the words of the task (another language), words say little and meaning carries the search.
+        var foreign = query is not null && (KnownShare(words) < ForeignTaskShare || LanguageMismatch(task));
+        Fuse(fused, content, foreign ? ContentWeight / ForeignWordsDamping : ContentWeight, rank => $"text match, rank {rank}");
+        Fuse(fused, coverage, foreign ? CoverageWeight / ForeignWordsDamping : CoverageWeight, rank => $"covers many of the task's words, rank {rank}");
         if (query is not null)
         {
-            Fuse(fused, Dense(query, WorkspaceVectors.FileKind, ContentCandidates).Select(card => card.Key).ToList(), DenseFileWeight, rank => $"means what the task says, rank {rank}");
+            Fuse(fused, Dense(query, WorkspaceVectors.FileKind, ContentCandidates).Select(card => card.Key).ToList(), foreign ? DenseFileWeight * ForeignMeaningBoost : DenseFileWeight, rank => $"means what the task says, rank {rank}");
         }
 
         Fuse(fused, votes, HistoryWeight, rank => $"changed by similar past work, rank {rank}");
@@ -193,6 +201,32 @@ internal sealed partial class WorkspaceSearch : IDisposable
         return hashes;
     }
 
+    /// <summary>True when the task uses Spanish filler words that hardly occur in this repository: the task and the code are in different languages.</summary>
+    private bool LanguageMismatch(string task)
+    {
+        var filler = QueryWords.SpanishFillerIn(task);
+        if (filler.Count < MismatchMinimumFiller)
+        {
+            return false;
+        }
+
+        var total = Scalar("SELECT COUNT(*) FROM known_files");
+        var share = filler.Average(word => Ranked("SELECT path FROM files WHERE files MATCH $q", QueryWords.MatchAny([word])).Count / total);
+        return share < MismatchRepositoryShare;
+    }
+
+    /// <summary>The share of the task's words that appear in at least one file of the repository.</summary>
+    private double KnownShare(IReadOnlyList<string> words)
+    {
+        if (words.Count == 0)
+        {
+            return 0;
+        }
+
+        var known = words.Count(word => Ranked("SELECT path FROM files WHERE files MATCH $q LIMIT 1", QueryWords.MatchAny([word])).Count > 0);
+        return known / (double)words.Count;
+    }
+
     private double Scalar(string sql)
     {
         using var command = connection.CreateCommand();
@@ -239,7 +273,9 @@ internal sealed partial class WorkspaceSearch : IDisposable
 
         var found = new List<Reusable>();
         var perFile = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var (item, _) in candidates.Values.OrderByDescending(entry => entry.Score).ThenBy(entry => entry.Item.Path, StringComparer.Ordinal).ThenBy(entry => entry.Item.Line))
+        // A piece of wording is worth reusing only when it says something about the task: at least two of the task's words, or the meaning of the whole.
+        bool IsRelevantWording(Reusable item) => item.Kind != "text" || words.Count(word => item.Signature.Contains(word, StringComparison.OrdinalIgnoreCase)) >= MinimumWordingMatches;
+        foreach (var (item, _) in candidates.Values.Where(entry => IsRelevantWording(entry.Item)).OrderByDescending(entry => entry.Score).ThenBy(entry => entry.Item.Path, StringComparer.Ordinal).ThenBy(entry => entry.Item.Line))
         {
             perFile[item.Path] = perFile.GetValueOrDefault(item.Path) + 1;
             if (perFile[item.Path] <= PerFileReuseLimit && found.Count < limit)
@@ -304,7 +340,7 @@ internal sealed partial class WorkspaceSearch : IDisposable
     internal static Slice? SliceOf(IEnumerable<string> anchors, IReadOnlyList<string> known)
     {
         var byToken = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var file in known)
+        foreach (var file in known.Where(file => !IsTestPath(file)))
         {
             foreach (var token in IdentifierTokenizer.Tokenize(Path.GetFileNameWithoutExtension(file)).Where(token => token.Length >= SliceMinimumTokenLength).Distinct(StringComparer.Ordinal))
             {
@@ -317,7 +353,7 @@ internal sealed partial class WorkspaceSearch : IDisposable
             }
         }
 
-        var anchorTokens = anchors.SelectMany(anchor => IdentifierTokenizer.Tokenize(Path.GetFileNameWithoutExtension(anchor))).ToHashSet(StringComparer.Ordinal);
+        var anchorTokens = anchors.Where(anchor => !IsTestPath(anchor)).SelectMany(anchor => IdentifierTokenizer.Tokenize(Path.GetFileNameWithoutExtension(anchor))).ToHashSet(StringComparer.Ordinal);
         return anchorTokens
             .Where(token => byToken.TryGetValue(token, out var files) && files.Count is >= SliceMinimumFiles and <= SliceMaximumFiles)
             .Select(token => new Slice(token, byToken[token], byToken[token].Select(file => Path.GetDirectoryName(file)).Distinct().Count()))
@@ -373,6 +409,9 @@ internal sealed partial class WorkspaceSearch : IDisposable
 
         return near.Take(NearDuplicateLimit).ToArray();
     }
+
+    private static bool IsTestPath(string path) =>
+        path.Contains("test", StringComparison.OrdinalIgnoreCase) || path.Contains("spec", StringComparison.OrdinalIgnoreCase) || path.Contains("fixture", StringComparison.OrdinalIgnoreCase) || path.Contains("e2e", StringComparison.OrdinalIgnoreCase);
 
     private static HashSet<string> SplitParts(string identifier) =>
         IdentifierTokenizer.Tokenize(identifier).Where(term => !string.Equals(term, identifier, StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.Ordinal);

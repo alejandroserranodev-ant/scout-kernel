@@ -14,9 +14,18 @@ internal static class PackBuilder
     internal const int DefaultBudgetTokens = 1800;
 
     private const int CharsPerToken = 4;
+    // Each section may use this share of the budget, so no one of them can push the others out; what is left goes to the digest of the files.
+    private const double EditShare = 0.12;
+    private const double LayoutShare = 0.14;
+    private const double HistoryShare = 0.14;
+    private const double ReuseShare = 0.14;
+    private const double RulesShare = 0.26;
+    private const double ProtectShare = 0.07;
+    private const double VerifyShare = 0.04;
     private const int EditFiles = 8;
     private const int ReuseItems = 8;
     private const int DocumentFiles = 2;
+    private const int PlaybookCandidates = 4;
     private const int LayoutFiles = 16;
     private const int DigestFiles = 3;
     private const int DigestEntriesPerFile = 24;
@@ -38,17 +47,17 @@ internal static class PackBuilder
 
         var sections = new List<string>
         {
-            Titled("Edit here (ranked)", string.Join('\n', code.Select((file, index) => $"{index + 1}. {file.Path}  — {WhyShort(file.Why)}")))
+            Titled("Edit here (ranked)", Fit(string.Join('\n', code.Select((file, index) => $"{index + 1}. {file.Path}  — {WhyShort(file.Why)}")), Share(budget, EditShare)))
         };
-        AddIfAny(sections, "Layout to mirror", Layout(search, known, editPaths));
+        AddIfAny(sections, "Layout to mirror", Fit(Layout(search, known, editPaths), Share(budget, LayoutShare)));
         AddIfAny(sections, "Documents to read or update", string.Join('\n', documents.Select(file => $"- {file.Path}")));
-        AddIfAny(sections, "How this project did similar work", History(search, location, task, excludeHash, query));
-        AddIfAny(sections, "Reuse, do not rewrite", string.Join('\n', search.Reuse(task, ReuseItems, query)
-            .Select(item => $"- {item.Name} ({item.Kind}) {item.Path}:{item.Line}  `{item.Signature}`")));
-        AddIfAny(sections, "Rules", Rules(repository, kernel, known, words, editPaths));
-        AddIfAny(sections, "Protect (others depend on these)", string.Join('\n', ProjectGuidance.Contracts(kernel, editPaths)
-            .Select(contract => $"- {contract.Name} {contract.Path}: {contract.BlastRadius} dependents in {contract.ConsumerModules} module(s); read `scout impact {contract.Name}` before changing its shape")));
-        AddIfAny(sections, "Verify", string.Join('\n', ProjectGuidance.VerifyCommands(repository, editPaths).Select(command => "- " + command)));
+        AddIfAny(sections, "How this project did similar work", Fit(History(search, location, task, excludeHash, query), Share(budget, HistoryShare)));
+        AddIfAny(sections, "Reuse, do not rewrite", Fit(string.Join('\n', search.Reuse(task, ReuseItems, query)
+            .Select(item => $"- {item.Name} ({item.Kind}) {item.Path}:{item.Line}  `{item.Signature}`")), Share(budget, ReuseShare)));
+        AddIfAny(sections, "Rules", Fit(Rules(repository, kernel, known, words, editPaths, MeaningPlaybook(repository, search, query)), Share(budget, RulesShare)));
+        AddIfAny(sections, "Protect (others depend on these)", Fit(string.Join('\n', ProjectGuidance.Contracts(kernel, editPaths)
+            .Select(contract => $"- {contract.Name} {contract.Path}: {contract.BlastRadius} dependents in {contract.ConsumerModules} module(s); read `scout impact {contract.Name}` before changing its shape")), Share(budget, ProtectShare)));
+        AddIfAny(sections, "Verify", Fit(string.Join('\n', ProjectGuidance.VerifyCommands(repository, editPaths).Select(command => "- " + command)), Share(budget, VerifyShare)));
 
         var header = $"# Scout plan: {Truncate(task.Replace('\n', ' ').Trim(), TaskTitleChars)}\n";
         var used = header.Length + sections.Sum(section => section.Length + 1);
@@ -97,10 +106,14 @@ internal static class PackBuilder
         return string.Join('\n', lines);
     }
 
-    private static string Rules(string repository, string kernel, IReadOnlyList<string> known, IReadOnlyList<string> words, IReadOnlyList<string> editPaths)
+    /// <summary>The procedure whose file means what the task says, for a task that shares no word with it (written in another language).</summary>
+    private static Playbook? MeaningPlaybook(string repository, WorkspaceSearch search, float[]? query) =>
+        query is null ? null : search.Dense(query, WorkspaceVectors.FileKind, PlaybookCandidates).Select(card => ProjectGuidance.PlaybookAt(repository, card.Key)).FirstOrDefault(playbook => playbook is not null);
+
+    private static string Rules(string repository, string kernel, IReadOnlyList<string> known, IReadOnlyList<string> words, IReadOnlyList<string> editPaths, Playbook? byMeaning)
     {
         var parts = new List<string>();
-        if (ProjectGuidance.MatchingPlaybook(repository, known, words) is { } playbook)
+        if ((ProjectGuidance.MatchingPlaybook(repository, known, words) ?? byMeaning) is { } playbook)
         {
             parts.Add($"Playbook to follow: {playbook.Name} ({playbook.Path}) — {playbook.Description}" +
                 (playbook.Steps.Count > 0 ? "\n" + string.Join('\n', playbook.Steps.Select(step => "  - " + step)) : string.Empty));
@@ -181,6 +194,32 @@ internal static class PackBuilder
 
     private static string Join(IReadOnlyList<string> files, int limit) =>
         string.Join(", ", files.Take(limit)) + (files.Count > limit ? $", … (+{files.Count - limit})" : string.Empty);
+
+    private static int Share(int budget, double share) => (int)(budget * share);
+
+    /// <summary>The leading whole lines of a section that fit in the characters it may use.</summary>
+    private static string Fit(string body, int maxChars)
+    {
+        if (body.Length <= maxChars)
+        {
+            return body;
+        }
+
+        var kept = new List<string>();
+        var used = 0;
+        foreach (var line in body.Split('\n'))
+        {
+            if (used + line.Length + 1 > maxChars && kept.Count > 0)
+            {
+                break;
+            }
+
+            kept.Add(line.Length > maxChars ? line[..Math.Max(0, maxChars - 1)] + "…" : line);
+            used += line.Length + 1;
+        }
+
+        return string.Join('\n', kept);
+    }
 
     private static string Truncate(string text, int maxChars) => text.Length <= maxChars ? text : text[..Math.Max(0, maxChars - 1)] + "…";
 }
